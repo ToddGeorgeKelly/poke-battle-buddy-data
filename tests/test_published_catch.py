@@ -24,7 +24,8 @@ def test_shape_and_pinned_sources(doc):
     assert doc["schema"] == 1
     assert doc["sources"] == {"pokeapi": bf.POKEAPI, "pokedextracker": bf.TRACKER}
     assert set(doc["games"]) == {g for g in bf.GAMES if g != "home"}  # keys are written sorted
-    assert set(doc["shiny"]) == {"games", "status"} and set(doc["shiny"]["games"]) == set(doc["games"])
+    assert set(doc["shiny"]) == {"games", "status", "hunt_schema"} and set(doc["shiny"]["games"]) == set(doc["games"])
+    assert doc["shiny"]["hunt_schema"] == bc.HUNT_SCHEMA == 1
     assert len(doc["pk"]) == len(set(doc["pk"])) and len(doc["pk"]) > 1000
 
 
@@ -113,17 +114,193 @@ def test_legends_za_shiny_charm_is_3_extra_rolls(doc):
     assert round(bc.odds(za["base"], method(doc, "legends-za", "wild")["charm_rolls"])) == 1024
 
 
-def test_charm_only_eggs_are_2_rolls_in_gens_8_and_9_and_3_before(doc):
-    for game in ("sword-shield", "brilliant-diamond-shining-pearl", "scarlet-violet"):
+def test_charm_only_eggs_are_2_rolls_from_x_y_on_and_3_only_in_black_2_white_2(doc):
+    for game in ("x-y", "omega-ruby-alpha-sapphire", "sun-moon", "ultra-sun-ultra-moon", "sword-shield",
+                 "brilliant-diamond-shining-pearl", "scarlet-violet"):
         assert method(doc, game, "eggs")["charm_rolls"] == 2, game
-    for game in ("black-2-white-2", "x-y", "omega-ruby-alpha-sapphire", "sun-moon", "ultra-sun-ultra-moon"):
-        assert method(doc, game, "eggs")["charm_rolls"] == 3, game
+    assert method(doc, "black-2-white-2", "eggs")["charm_rolls"] == 3
 
 
-def test_unsettled_odds_are_flagged_approx(doc):
-    assert method(doc, "x-y", "poke-radar")["approx"] is True
+def test_unsettled_odds_are_flagged_approx_and_settled_ones_are_not(doc):
     assert method(doc, "ultra-sun-ultra-moon", "ultra-wormhole")["approx"] is True
-    assert any(s.get("approx") for s in method(doc, "brilliant-diamond-shining-pearl", "grand-underground")["steps"])
+    assert "approx" not in method(doc, "x-y", "poke-radar")
+    assert "approx" not in method(doc, "brilliant-diamond-shining-pearl", "poke-radar")
+    assert "approx" not in method(doc, "omega-ruby-alpha-sapphire", "dexnav")
+    underground = method(doc, "brilliant-diamond-shining-pearl", "grand-underground")
+    assert not any(s.get("approx") for s in underground["steps"])
+    assert underground["steps"][-1] == {"when": "Diglett bonus", "rolls": 2}
+
+
+def test_confidence_upgrades_in_the_hand_written_files():
+    rules = bc.load_shiny()["rules"]
+    m = lambda game, id: next(x for x in rules[game]["methods"] if x["id"] == id)
+    for game, id in [("black-2-white-2", "eggs"), ("legends-arceus", "research"), ("legends-arceus", "mass-outbreak"),
+                     ("legends-arceus", "massive-mass-outbreak"), ("x-y", "friend-safari"), ("x-y", "poke-radar"),
+                     ("brilliant-diamond-shining-pearl", "poke-radar"),
+                     ("brilliant-diamond-shining-pearl", "grand-underground"), ("x-y", "eggs"),
+                     ("omega-ruby-alpha-sapphire", "eggs"), ("sun-moon", "eggs"), ("ultra-sun-ultra-moon", "eggs")]:
+        assert m(game, id)["verified"] == "datamine", (game, id)
+
+
+# The Shiny Hunt counter's odds (each count-driven or state-driven method's `hunt`)
+
+
+def hunt(doc, game, id):
+    return method(doc, game, id)["hunt"]
+
+
+def one_in(doc, game, id, count=0, **kw):
+    return bc.hunt_one_in(doc["shiny"]["games"][game]["base"], hunt(doc, game, id), count, **kw)
+
+
+HUNTED = [("diamond-pearl", "poke-radar"), ("platinum", "poke-radar"), ("x-y", "poke-radar"),
+          ("x-y", "chain-fishing"), ("x-y", "horde"), ("omega-ruby-alpha-sapphire", "chain-fishing"),
+          ("omega-ruby-alpha-sapphire", "horde"), ("omega-ruby-alpha-sapphire", "dexnav"), ("sun-moon", "sos"),
+          ("ultra-sun-ultra-moon", "sos"), ("lets-go-pikachu-lets-go-eevee", "catch-combo"),
+          ("lets-go-pikachu-lets-go-eevee", "catch-combo-lure"), ("sword-shield", "brilliant"),
+          ("brilliant-diamond-shining-pearl", "poke-radar"), ("brilliant-diamond-shining-pearl", "grand-underground"),
+          ("legends-arceus", "research"), ("legends-arceus", "mass-outbreak"),
+          ("legends-arceus", "massive-mass-outbreak"), ("scarlet-violet", "outbreak"),
+          ("scarlet-violet", "sparkling-power"), ("scarlet-violet", "outbreak-sparkling"), ("legends-za", "hyperspace")]
+
+
+def test_every_count_or_state_driven_method_has_a_hunt(doc):
+    for game, id in HUNTED:
+        h = hunt(doc, game, id)
+        assert h["count"] in bc.HUNT_COUNTS and h["per"] in bc.HUNT_PER and h["count_label"], (game, id)
+        assert "note" not in h and "verified" not in h
+    for game, g in doc["shiny"]["games"].items():
+        for m in g.get("methods", []):
+            if any("at" in s for s in m.get("steps", [])):
+                assert "hunt" in m, (game, m["id"])
+
+
+def test_methods_stay_as_installed_apps_read_them(doc):
+    """No method was merged or split: Let's Go keeps its Lure methods, Scarlet / Violet its outbreak-sparkling."""
+    ids = lambda game: [m["id"] for m in doc["shiny"]["games"][game]["methods"]]
+    assert ids("lets-go-pikachu-lets-go-eevee") == ["wild", "lure", "catch-combo", "catch-combo-lure", "gifts-trades"]
+    assert ids("scarlet-violet") == ["wild", "masuda", "eggs", "outbreak", "sparkling-power", "outbreak-sparkling",
+                                     "tera-raid"]
+    assert method(doc, "scarlet-violet", "outbreak-sparkling")["charm_rolls"] == 8
+    assert method(doc, "x-y", "poke-radar")["one_in"] == 100
+
+
+def test_gen_4_poke_radar_by_chain(doc):
+    for game in ("diamond-pearl", "platinum"):
+        assert method(doc, game, "poke-radar")["steps"][0]["at"] >= 1   # chain 0 makes no shiny patch
+        assert one_in(doc, game, "poke-radar", 0) == pytest.approx(8192)
+        assert [one_in(doc, game, "poke-radar", c) for c in (1, 15, 25, 39, 40, 999)] == [8000, 5200, 3200, 400, 200, 200]
+        assert hunt(doc, game, "poke-radar")["per"] == "patch" and hunt(doc, game, "poke-radar")["per_label"]
+
+
+def test_x_y_poke_radar_by_chain_ignores_the_charm(doc):
+    assert one_in(doc, "x-y", "poke-radar", 0) == pytest.approx(4096)
+    assert round(one_in(doc, "x-y", "poke-radar", 0, charm=True), 1) == 1365.7
+    assert [one_in(doc, "x-y", "poke-radar", c, charm=True) for c in (1, 20, 39, 40, 60)] == [7900, 4100, 300, 100, 100]
+    assert hunt(doc, "x-y", "poke-radar")["per"] == "patch"
+
+
+BDSP_RADAR = [4096, 3855, 3640, 3449, 3277, 3121, 2979, 2849, 2731, 2621, 2521, 2427, 2341, 2259, 2185, 2114, 2048, 1986,
+              1927, 1872, 1820, 1771, 1724, 1680, 1638, 1598, 1560, 1524, 1489, 1456, 1310, 1285, 1260, 1236, 1213,
+              1192, 993, 799, 400, 200, 99]
+
+
+def test_bdsp_poke_radar_full_table(doc):
+    for c, n in enumerate(BDSP_RADAR):
+        assert one_in(doc, "brilliant-diamond-shining-pearl", "poke-radar", c) == n, c
+        assert one_in(doc, "brilliant-diamond-shining-pearl", "poke-radar", c, charm=True) == n, c
+    assert one_in(doc, "brilliant-diamond-shining-pearl", "poke-radar", 41) == 99
+
+
+def test_bdsp_grand_underground_diglett_is_2_rolls(doc):
+    assert one_in(doc, "brilliant-diamond-shining-pearl", "grand-underground") == pytest.approx(4096)
+    assert one_in(doc, "brilliant-diamond-shining-pearl", "grand-underground",
+                  states={"diglett": "on"}) == bc.odds(4096, 2)
+
+
+def test_chain_fishing_by_hook(doc):
+    for game in ("x-y", "omega-ruby-alpha-sapphire"):
+        f = lambda c, charm=False: one_in(doc, game, "chain-fishing", c, charm=charm)
+        assert f(0) == pytest.approx(4096) and f(7) == bc.odds(4096, 15) and f(19) == bc.odds(4096, 39)
+        assert round(f(20), 1) == 100.4 and round(f(50, True), 1) == 95.7
+        assert hunt(doc, game, "chain-fishing")["per"] == "hook"
+
+
+def test_hordes_are_5_tries_per_horde(doc):
+    for game in ("x-y", "omega-ruby-alpha-sapphire"):
+        m = method(doc, game, "horde")
+        assert (m["rolls"], m["charm_rolls"]) == (5, 15)
+        assert round(one_in(doc, game, "horde"), 1) == 819.6 and round(one_in(doc, game, "horde", charm=True), 1) == 273.5
+        assert hunt(doc, game, "horde")["per"] == "horde"
+
+
+@pytest.mark.parametrize("level,chain,charm,n", [(0, 0, False, 4096), (100, 0, False, 1064.0), (100, 0, True, 380.9),
+                                                 (999, 0, False, 476.5), (999, 4, True, 84.2), (999, 49, False, 62.0),
+                                                 (999, 99, False, 41.7), (999, 99, True, 36.3), (50, 99, True, 171.9)])
+def test_dexnav_by_search_level_and_chain(doc, level, chain, charm, n):
+    assert round(one_in(doc, "omega-ruby-alpha-sapphire", "dexnav", chain, charm=charm, level=level), 1) == n
+
+
+def test_dexnav_steps_give_the_charm_figure_too(doc):
+    last = method(doc, "omega-ruby-alpha-sapphire", "dexnav")["steps"][-1]
+    assert (last["one_in"], last["charm_one_in"]) == (41.7, 36.3)
+
+
+def test_sos_by_chain_and_sun_moon_wraps(doc):
+    for game in ("sun-moon", "ultra-sun-ultra-moon"):
+        f = lambda c, charm=False: one_in(doc, game, "sos", c, charm=charm)
+        assert f(10) == pytest.approx(4096) and f(11) == bc.odds(4096, 5) and f(30, True) == bc.odds(4096, 11)
+        assert f(31, True) == bc.odds(4096, 15) and hunt(doc, game, "sos")["per"] == "ally"
+    assert hunt(doc, "sun-moon", "sos")["wrap"] == 256 and "wrap" not in hunt(doc, "ultra-sun-ultra-moon", "sos")
+    assert one_in(doc, "sun-moon", "sos", 256) == pytest.approx(4096)
+    assert one_in(doc, "ultra-sun-ultra-moon", "sos", 256) == bc.odds(4096, 13)
+
+
+def test_lets_go_combo_with_a_lure_toggle(doc):
+    g = "lets-go-pikachu-lets-go-eevee"
+    assert one_in(doc, g, "catch-combo", 10) == pytest.approx(4096)
+    assert one_in(doc, g, "catch-combo", 31) == bc.odds(4096, 12)
+    assert one_in(doc, g, "catch-combo", 31, charm=True, states={"lure": "on"}) == bc.odds(4096, 15)
+    assert one_in(doc, g, "catch-combo-lure", 31, charm=True) == bc.odds(4096, 15)   # the Lure is on by default
+    assert hunt(doc, g, "catch-combo")["by_count"] == hunt(doc, g, "catch-combo-lure")["by_count"]
+
+
+def test_sword_shield_brilliant_needs_a_ko(doc):
+    assert method(doc, "sword-shield", "brilliant")["steps"][0]["at"] == 1
+    assert one_in(doc, "sword-shield", "brilliant", 0) is None
+    assert one_in(doc, "sword-shield", "brilliant", 1) == bc.odds(4096, 2)
+    assert [round(one_in(doc, "sword-shield", "brilliant", c, charm=True), 1) for c in (499, 500)] == [512.4, 455.6]
+    assert hunt(doc, "sword-shield", "brilliant")["per"] == "brilliant"
+
+
+def test_scarlet_violet_outbreak_count_plus_sparkling_power(doc):
+    f = lambda id, c, **kw: one_in(doc, "scarlet-violet", id, c, **kw)
+    assert [f("outbreak", c) for c in (29, 30, 59, 60)] == [bc.odds(4096, r) for r in (1, 2, 2, 3)]
+    assert round(f("outbreak", 60, charm=True, states={"sparkling": "3"}), 1) == 512.4
+    assert f("outbreak", 30, states={"sparkling": "1"}) == bc.odds(4096, 3)
+    assert f("outbreak-sparkling", 60, charm=True) == f("outbreak", 60, charm=True, states={"sparkling": "3"})
+    assert f("sparkling-power", 0, charm=True) == bc.odds(4096, 6)
+
+
+def test_legends_arceus_research_and_outbreak_states(doc):
+    f = lambda id, **kw: one_in(doc, "legends-arceus", id, **kw)
+    assert f("mass-outbreak", states={"research": "level-10"}) == bc.odds(4096, 27)
+    assert f("massive-mass-outbreak", states={"research": "level-10"}) == bc.odds(4096, 14)
+    assert f("mass-outbreak", charm=True) == bc.odds(4096, 30)   # the charm means level 10 already
+    assert round(f("mass-outbreak", charm=True, states={"research": "perfect"}), 1) == 128.5
+    assert round(f("massive-mass-outbreak", charm=True, states={"research": "perfect"}), 1) == 216.1
+    assert round(f("research", charm=True, states={"research": "perfect"}), 1) == 585.6
+    whens = [s["when"] for s in method(doc, "legends-arceus", "mass-outbreak")["steps"]]
+    assert whens == ["No research bonus", "Research level 10", "Perfect entry"]
+    assert method(doc, "legends-arceus", "mass-outbreak")["steps"][1] == {"when": "Research level 10", "rolls": 27,
+                                                                         "charm_rolls": 30}
+
+
+def test_legends_za_level_3_flags_a_guaranteed_first_shiny(doc):
+    levels = next(s for s in hunt(doc, "legends-za", "hyperspace")["states"] if s["id"] == "sparkling")
+    by_id = {o["id"]: o for o in levels["options"]}
+    assert by_id["3"]["first_guaranteed"] is True and not by_id["2"].get("first_guaranteed")
+    assert one_in(doc, "legends-za", "hyperspace", charm=True, states={"sparkling": "3"}) == bc.odds(4096, 7)
 
 
 def test_red_gyarados_is_always_shiny(doc):

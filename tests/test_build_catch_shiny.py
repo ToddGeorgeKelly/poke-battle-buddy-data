@@ -59,8 +59,8 @@ def test_charm_ships_its_extra_rolls_and_how(doc):
 
 def test_fixed_odds_steps_and_approx_ship_as_written(doc):
     games = doc["shiny"]["games"]
-    radar = games["x-y"]["methods"][1]
-    assert radar["one_in"] == 100 and radar["approx"] is True
+    radar = next(m for m in games["x-y"]["methods"] if m["id"] == "poke-radar")
+    assert radar["one_in"] == 100 and "approx" not in radar
     dynamax = games["sword-shield"]["methods"][1]
     assert (dynamax["one_in"], dynamax["charm_one_in"]) == (300, 100)
     brilliant = games["sword-shield"]["methods"][0]
@@ -186,4 +186,142 @@ def test_a_never_shiny_status_cant_be_shiny_somewhere():
     def edit(s):
         s["status"]["pikachu"] = {"status": "never", "how": "h", "verified": "single", "note": "n"}
     with pytest.raises(ValueError, match="pikachu"):  # Sword / Shield's wild Pikachu can be shiny (partial lock)
+        broken(edit)()
+
+
+# Hunt: the Shiny Hunt counter's odds by count and state (an optional field on a method)
+
+HUNT_OPTS = dict(count="chain", count_label="Chain", per="encounter", verified="datamine", note="n")
+
+
+def hunt(**kw):
+    return dict(HUNT_OPTS, **kw)
+
+
+def method_of(doc, game, id):
+    return next(m for m in doc["shiny"]["games"][game]["methods"] if m["id"] == id)
+
+
+def test_hunt_ships_without_its_notes_and_the_section_says_its_version(doc):
+    assert doc["shiny"]["hunt_schema"] == 1
+    assert method_of(doc, "x-y", "poke-radar")["hunt"] == {
+        "count": "chain", "count_label": "Chain", "per": "patch", "per_label": "Per shaking patch.",
+        "by_count": [{"from": 0, "rolls": 1, "charm_rolls": 3},
+                     {"from": 1, "one_in": {"start": 8100, "per_count": -200}}, {"from": 40, "one_in": 100}]}
+    assert "hunt" not in method_of(doc, "x-y", "wild")
+
+
+def test_hunt_formula_by_count():
+    radar = fake_shiny.RULES["diamond-pearl"]["methods"][0]["hunt"]
+    one_in = lambda c: bc.hunt_one_in(8192, radar, c)
+    assert one_in(0) == pytest.approx(8192)           # the first Radar use is a normal encounter
+    assert [one_in(c) for c in (1, 15, 25, 39, 40, 999)] == [8000, 5200, 3200, 400, 200, 200]
+
+
+def test_hunt_charm_helps_only_where_a_segment_says_so():
+    radar = fake_shiny.RULES["x-y"]["methods"][2]["hunt"]
+    assert round(bc.hunt_one_in(4096, radar, 0, charm=True), 1) == 1365.7
+    assert bc.hunt_one_in(4096, radar, 39, charm=True) == 300 and bc.hunt_one_in(4096, radar, 40, charm=True) == 100
+
+
+def test_hunt_below_the_first_count_has_no_odds():
+    brilliant = fake_shiny.RULES["sword-shield"]["methods"][0]["hunt"]
+    assert bc.hunt_one_in(4096, brilliant, 0) is None   # no Brilliant appears before the first KO
+    assert bc.hunt_one_in(4096, brilliant, 1) == bc.odds(4096, 2)
+    assert round(bc.hunt_one_in(4096, brilliant, 700, charm=True), 1) == 455.6
+
+
+def test_hunt_rolls_can_grow_per_count():
+    fishing = hunt(by_count=[{"from": 0, "rolls": {"start": 1, "per_count": 2}, "charm_rolls": {"start": 3, "per_count": 2}},
+                             {"from": 20, "rolls": 41, "charm_rolls": 43}])
+    assert bc.hunt_one_in(4096, fishing, 7) == bc.odds(4096, 15)
+    assert bc.hunt_one_in(4096, fishing, 25) == bc.odds(4096, 41)
+    assert bc.hunt_one_in(4096, fishing, 19, charm=True) == bc.odds(4096, 41)
+    assert bc.hunt_one_in(4096, fishing, 20, charm=True) == bc.odds(4096, 43)
+
+
+def test_hunt_count_wraps():
+    sos = hunt(wrap=256, by_count=[{"from": 0, "rolls": 1}, {"from": 31, "rolls": 13}])
+    assert bc.hunt_one_in(4096, sos, 255) == bc.odds(4096, 13)
+    assert bc.hunt_one_in(4096, sos, 256) == bc.odds(4096, 1)   # Sun / Moon's chain is a byte
+    assert bc.hunt_one_in(4096, sos, 300) == bc.odds(4096, 13)
+
+
+def test_hunt_states_add_rolls():
+    combo = hunt(by_count=[{"from": 0, "rolls": 1, "charm_rolls": 3}, {"from": 31, "rolls": 12, "charm_rolls": 14}],
+                 states=[{"id": "lure", "name": "Lure", "default": "off",
+                          "options": [{"id": "off", "name": "No Lure"}, {"id": "on", "name": "Lure on", "add_rolls": 1}]}])
+    assert bc.hunt_one_in(4096, combo, 31) == bc.odds(4096, 12)
+    assert bc.hunt_one_in(4096, combo, 31, charm=True, states={"lure": "on"}) == bc.odds(4096, 15)
+    research = hunt(by_count=[{"from": 0, "rolls": 26, "charm_rolls": 29}],
+                    states=[{"id": "research", "name": "Research", "default": "none",
+                             "options": [{"id": "none", "name": "Below 10", "charm_add_rolls": 1},
+                                         {"id": "level-10", "name": "Level 10", "add_rolls": 1},
+                                         {"id": "perfect", "name": "Perfect", "add_rolls": 3}]}])
+    assert bc.hunt_one_in(4096, research, 0) == bc.odds(4096, 26)
+    assert bc.hunt_one_in(4096, research, 0, charm=True) == bc.odds(4096, 30)   # the charm means level 10 already
+    assert round(bc.hunt_one_in(4096, research, 0, charm=True, states={"research": "perfect"}), 1) == 128.5
+
+
+DEXNAV = {"level_max": 999, "level_per_count": 1,
+          "points": [{"from": 0, "start": 0, "per_level": 6}, {"from": 101, "start": 400, "per_level": 2},
+                     {"from": 201, "start": 600, "per_level": 1}],
+          "points_per_chance": 100, "chance_in": 10000, "checks": 1, "charm_checks": 3,
+          "boost_checks": 4, "boost_every": 5, "boost_chance": 0.04,
+          "chain_bonus": [{"at": 49, "checks": 5}, {"at": 99, "checks": 10}], "rolls": 1, "charm_rolls": 3}
+
+
+@pytest.mark.parametrize("level,chain,charm,one_in", [
+    (0, 0, False, 4096), (0, 99, True, 1365.7), (16, 0, False, 2776.9), (50, 0, True, 595.5), (100, 0, False, 1064.0),
+    (200, 0, True, 307.1), (999, 0, False, 476.5), (999, 0, True, 173.2), (999, 4, False, 121.7), (999, 9, True, 84.2),
+    (999, 49, False, 62.0), (999, 49, True, 50.6), (999, 99, False, 41.7), (999, 99, True, 36.3), (1500, 99, True, 36.3)])
+def test_hunt_dexnav_matches_the_research_table(level, chain, charm, one_in):
+    dexnav = hunt(dexnav=DEXNAV)
+    assert round(bc.hunt_one_in(4096, dexnav, chain, charm=charm, level=level), 1) == one_in
+
+
+def test_a_good_hunt_with_states_and_dexnav_builds():
+    def edit(s):
+        s["rules"]["x-y"]["methods"][0]["hunt"] = hunt(by_count=[{"from": 0, "rolls": 1, "charm_rolls": 3}],
+                                                     states=[{"id": "s", "name": "S", "default": "a",
+                                                              "options": [{"id": "a", "name": "A"},
+                                                                          {"id": "b", "name": "B", "add_rolls": 2,
+                                                                           "first_guaranteed": True}]}])
+        s["rules"]["x-y"]["methods"][1]["hunt"] = hunt(dexnav=DEXNAV)
+    s = fake_shiny.shiny()
+    edit(s)
+    assert build(s)["shiny"]["games"]["x-y"]["methods"][1]["hunt"]["dexnav"] == DEXNAV
+
+
+def xy_radar(s):
+    return s["rules"]["x-y"]["methods"][2]["hunt"]
+
+
+@pytest.mark.parametrize("edit,match", [
+    (lambda s: xy_radar(s).pop("note"), "note"),
+    (lambda s: xy_radar(s).update(verified="maybe"), "verified"),
+    (lambda s: xy_radar(s).update(per="week"), "per"),
+    (lambda s: xy_radar(s).update(count="steps"), "count"),
+    (lambda s: xy_radar(s).pop("count_label"), "count_label"),
+    (lambda s: xy_radar(s)["by_count"].reverse(), "from"),
+    (lambda s: xy_radar(s)["by_count"].clear(), "by_count"),
+    (lambda s: xy_radar(s)["by_count"][0].update(one_in=50), "one of"),
+    (lambda s: xy_radar(s)["by_count"][2].update(one_in={"start": 100, "per_count": -1}), "last"),
+    (lambda s: xy_radar(s)["by_count"][1].update(one_in={"start": 8100, "per_count": -300}), "one_in"),
+    (lambda s: xy_radar(s).update(wrap=0), "wrap"),
+    (lambda s: xy_radar(s).update(dexnav=DEXNAV), "one of"),
+    (lambda s: s["rules"]["diamond-pearl"]["methods"][0]["hunt"]["by_count"][0].update(charm_rolls=3), "charm"),
+    (lambda s: s["rules"]["x-y"]["methods"][1]["hunt"].update(
+        states=[{"id": "s", "name": "S", "default": "x", "options": [{"id": "a", "name": "A"}]}]), "default"),
+    (lambda s: s["rules"]["x-y"]["methods"][1]["hunt"].update(
+        states=[{"id": "s", "name": "S", "default": "a", "options": [{"id": "a", "name": "A", "add_rolls": -1}]}]),
+     "add_rolls"),
+    (lambda s: s["rules"]["x-y"]["methods"][2]["hunt"].update(
+        states=[{"id": "s", "name": "S", "default": "a", "options": [{"id": "a", "name": "A"}]}]), "states"),
+    (lambda s: s["rules"]["diamond-pearl"]["methods"][0]["steps"][0].update(one_in=6000), "step 0"),
+    (lambda s: s["rules"]["sword-shield"]["methods"][0]["steps"][0].update(at=0), "step 0"),
+    (lambda s: s["rules"]["x-y"]["methods"][1].update(hunt=hunt(dexnav={"checks": 1})), "dexnav"),
+])
+def test_a_bad_hunt_fails(edit, match):
+    with pytest.raises(ValueError, match=match):
         broken(edit)()

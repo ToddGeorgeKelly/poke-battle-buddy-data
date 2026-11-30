@@ -161,7 +161,9 @@ competitive format, with their common moves, items, abilities, Tera types, EV sp
     - Pokédex Tracker games: `[pk, loc, versions]`. Tracker has no methods, chances or levels; its places carry what
       it has ("Paniola Town - Fish (SOS only)", "Max Raid Battles: Workout Sea").
     - `versions` is a bit mask over the game's `v` (1 the first version, 2 the second, 3 both).
-  - **`shiny`**, hand-written: `{"games": {<game id>: {…}}, "status": {<key>: {"status", "how"}}}`.
+  - **`shiny`**, hand-written: `{"games": {<game id>: {…}}, "status": {<key>: {"status", "how"}}, "hunt_schema": 1}`.
+    `hunt_schema` is the version of the methods' optional `hunt` (below). The file's top-level `schema` stays 1: the
+    app refuses a file with a higher schema, and `hunt` is an optional addition older apps ignore.
     - **A game:** `{"shiny": false}` for Red / Blue and Yellow. Otherwise `base` (8192 to Black 2 / White 2, then
       4096), `charm` (`{"extra": rolls it adds, "how": how to get it}`, absent in games without one), `methods`, `best`
       (the id of the method to suggest), and, when it has any, `rules` and `locks`.
@@ -170,8 +172,42 @@ competitive format, with their common moves, items, abilities, Tera types, EV sp
       the Gen 4 Poké Radar, Dynamax Adventures, Gen 2 breeding…) or `steps` (a chain or level: `{"at": 40 or "when":
       "Perfect entry", "rolls" or "one_in"}`). `charm_rolls` / `charm_one_in` are the odds with the Shiny Charm; when
       they're missing the charm doesn't help that method. `approx: true` marks a rounded "about 1 in N" whose formula
-      isn't settled (X / Y Poké Radar, OR / AS DexNav results, US / UM Ultra Wormholes, BDSP's Poké Radar and Grand
-      Underground). `needs` is what unlocks it, when that's another game's save data or an event item.
+      isn't settled (US / UM Ultra Wormholes). `needs` is what unlocks it, when that's another game's save data or an event
+      item. `steps` stays a short summary for display (the app shows the last step as the method's best odds); the
+      Shiny Hunt counter reads `hunt`.
+    - **`hunt`** (optional, on a count- or state-driven method): the odds the Shiny Hunt counter shows at any count.
+      - `count`, what one tap counts: `chain` (Poké Radar, chain fishing, SOS, DexNav), `combo` (Let's Go), `battled`
+        (Sword / Shield's Number Battled), `cleared` (Scarlet / Violet outbreak), `encounters` (one Pokémon, horde or
+        spawn checked; the odds don't change with it). **A count is the completed links before this encounter**, as the
+        games' code reads it: the first Radar patch of a chain is count 0, the hook after 7 in a row is count 7.
+        `count_label` is a short label for it. `max`: the game's counter stops there (the odds already stopped
+        improving). `wrap`: the count goes back to 0 at this number (Sun / Moon's SOS chain is a byte: 256).
+      - `per`, what the odds are for: `encounter`, `patch` (one shaking Poké Radar patch, **not** one Radar use: up to
+        4 patches shake), `horde` (all 5 of a horde), `hook`, `ally` (a called SOS ally), `brilliant` (a Brilliant
+        Pokémon only), `spawn` (an overworld spawn), `egg`. `per_label` says it in a line.
+      - `by_count`: segments rising by `from`; count c uses the last segment with `from` ≤ c. Below the first
+        `from` the method can't give a shiny yet (Sword / Shield's Brilliants need 1 battled). A segment has `rolls`
+        (tries at 1/base) or `one_in` (a straight 1-in-N), and `charm_rolls` / `charm_one_in` when the Shiny Charm
+        changes it (missing: the charm doesn't help, as on every Poké Radar patch). A value is a number or
+        `{"start": a, "per_count": b}` = a + b × c (only before the last segment). X / Y Poké Radar:
+        `[{"from": 0, "rolls": 1, "charm_rolls": 3}, {"from": 1, "one_in": {"start": 8100, "per_count": -200}},
+        {"from": 40, "one_in": 100}]`; chain fishing: `rolls` `{"start": 1, "per_count": 2}` from 0, 41 from 20.
+        BDSP's Poké Radar is a full table, one segment per chain 0–40.
+      - `states` (only with `rolls`): toggles or levels the player sets, each `{"id", "name", "default", "options":
+        [{"id", "name", "add_rolls", "charm_add_rolls", "first_guaranteed"}]}`. The chosen option adds `add_rolls`
+        (`charm_add_rolls` instead with the charm, when given: in Legends: Arceus the charm needs research level 10,
+        so "Below level 10" adds 1 with it). `first_guaranteed`: the first matching Pokémon is shiny, then the rolls
+        apply (Legends: Z-A Sparkling Power level 3). Let's Go's `catch-combo` and `catch-combo-lure` share one
+        `by_count` with a `lure` state (off / on by default); Scarlet / Violet's `outbreak`, `outbreak-sparkling` and
+        `sparkling-power` share a `sparkling` state (none / 1 / 2 / 3), added to the outbreak's cleared count.
+      - `dexnav` instead of `by_count` (OR / AS DexNav, two numbers: the chain c and the species' search level L,
+        which goes up `level_per_count` per Pokémon of it met, to `level_max`): points = `start` + `per_level` × L of
+        the last `points` entry with `from` ≤ L; chance per check q = ceil(points ÷ `points_per_chance`) ÷
+        `chance_in`; checks = `checks` (`charm_checks`) + the `chain_bonus` checks whose `at` is c; a boost adds
+        `boost_checks`, forced when c > 0 and (c + 1) is a multiple of `boost_every`, else with chance
+        `boost_chance`; then the normal `rolls` (`charm_rolls`). Shiny chance = 1 − miss × (1 − 1/base)^rolls, where
+        miss = (1 − q)^(checks + boost) on a forced boost, else (1 − p)(1 − q)^checks + p(1 − q)^(checks + boost).
+      - `build_catch.hunt_one_in(base, hunt, count, charm, states, level)` is the reference calculation.
     - **Example:** Diamond / Pearl's Masuda Method is `{"id": "masuda", "rolls": 5, …}`: 5 tries at 1/8192, about
       1 in 1,639.
     - **`rules`** cover many encounters at once (`{"id": "trades", "plain": "Pokémon from in-game trades are never
@@ -195,14 +231,19 @@ competitive format, with their common moves, items, abilities, Tera types, EV sp
     them (PKHeX is GPL), and Bulbapedia text isn't bundled. The build fails on a missing or unknown game, a key that
     isn't in pk or forms.json (or, for status, a species), rolls that don't match the written 1/N, a `verified` level
     that isn't one of the three, a missing note, plain or detail line, a `best` that isn't a method, charm odds in a
-    game with no charm, locks in a game with no shinies, or a never-shiny species that's shiny-able somewhere.
+    game with no charm, locks in a game with no shinies, or a never-shiny species that's shiny-able somewhere. A
+    `hunt` also needs `verified` and a `note`, a known `count` and `per`, rising segments with one kind of odds and
+    sensible values at both ends, states only on rolls, and each `at` step of its method must equal the hunt at that
+    count (default states).
     The Sword / Shield Alola-starter and Alolan-form gifts that PKHeX lists as locked are left out: no in-game source
     was found.
   - **Tests.** `tests/test_build_catch.py` and `tests/test_build_catch_shiny.py` (fixtures in `tests/fake_catch.py`
     and `tests/fake_shiny.py`, no network). `tests/test_published_catch.py` checks the built file: every index and key
     resolves, Pikachu in Viridian Forest, Hoothoot at night in Diamond / Pearl, Dunsparce's swarm, version exclusives,
     some evolve, breed, event and transfer-only Pokémon, Gen 4 Masuda at 5 rolls, Z-A's charm at 1 in 1,024, the
-    egg-charm quirk, the red Gyarados, Snacksworth's locked legendaries, BDSP's Arceus, Keldeo's HOME reward. It also
+    egg-charm quirk (2 tries from X / Y on, 3 in B2W2), every hunt's odds at known counts (the Radar formulas and
+    BDSP table, chain fishing, hordes, DexNav, SOS and Sun / Moon's wrap, Let's Go's Lure, Brilliant from 1 KO,
+    outbreak + Sparkling Power, Legends: Arceus research, Z-A's level 3), the red Gyarados, Snacksworth's locked legendaries, BDSP's Arceus, Keldeo's HOME reward. It also
     keeps forms.json in step: every forms.json lock is a `never` lock here, no never-shiny form is shiny-able here,
     the never-shiny species match forms.json's never list, and an alternate form locked here is locked in forms.json
     too, apart from the listed exceptions (eggs can be shiny; or a gap left for a decision).

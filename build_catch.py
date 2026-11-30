@@ -263,6 +263,11 @@ SHINY_ABLE = ("always", "partial", "open")
 ODDS_KINDS = ("rolls", "one_in", "steps")
 NOT_SHIPPED = ("verified", "note", "odds", "charm_odds")
 TOLERANCE = 0.001                                   # written 1/N vs the one worked out from rolls: within rounding
+HUNT_SCHEMA = 1                                     # shiny.hunt_schema: the version of the methods' optional `hunt`
+HUNT_COUNTS = ("chain", "combo", "battled", "cleared", "encounters")
+HUNT_PER = ("encounter", "patch", "horde", "hook", "ally", "brilliant", "spawn", "egg")
+DEXNAV_KEYS = ("level_max", "level_per_count", "points", "points_per_chance", "chance_in", "checks", "charm_checks",
+               "boost_checks", "boost_every", "boost_chance", "chain_bonus", "rolls", "charm_rolls")
 
 
 def odds(base, rolls):
@@ -308,6 +313,135 @@ def check_odds(point, base, charm, what):
         raise ValueError(f"{what}: one_in must be over 1")
 
 
+# Hunt: the Shiny Hunt counter's odds by count and state. `count` is the completed links before this encounter (the
+# chain, combo, number battled or cleared so far), as the games' code reads it.
+
+
+def hunt_value(v, count):
+    """A segment's rolls or one_in at a count: a number, or {"start", "per_count"} = start + per_count x count."""
+    return v if isinstance(v, (int, float)) else v["start"] + v["per_count"] * count
+
+
+def dexnav_one_in(base, d, chain, charm, level):
+    """OR / AS DexNav: search-level checks at ceil(points / points_per_chance) in chance_in each, then the normal
+    rolls. A boost adds boost_checks: forced on every boost_every-th of a chain, else at random (boost_chance)."""
+    level = min(level, d["level_max"])
+    seg = [p for p in d["points"] if p["from"] <= level][-1]
+    points = seg["start"] + seg["per_level"] * level
+    q = -(-points // d["points_per_chance"]) / d["chance_in"]
+    checks = (d["charm_checks"] if charm else d["checks"]) + sum(b["checks"] for b in d["chain_bonus"]
+                                                                  if b["at"] == chain)
+    miss = lambda k: (1 - q) ** k
+    boost = d["boost_checks"]
+    if chain > 0 and (chain + 1) % d["boost_every"] == 0:
+        m = miss(checks + boost)
+    else:
+        m = (1 - d["boost_chance"]) * miss(checks) + d["boost_chance"] * miss(checks + boost)
+    return 1 / (1 - m * (1 - 1 / base) ** (d["charm_rolls"] if charm else d["rolls"]))
+
+
+def hunt_one_in(base, hunt, count=0, charm=False, states=None, level=0):
+    """The N of the 1-in-N chance a method's hunt gives at `count` (states: option id by state id, else each state's
+    default; level: DexNav's search level). None below the first segment's `from` (the method can't happen yet)."""
+    if "wrap" in hunt:
+        count %= hunt["wrap"]
+    if "dexnav" in hunt:
+        return dexnav_one_in(base, hunt["dexnav"], count, charm, level)
+    segs = [s for s in hunt["by_count"] if s["from"] <= count]
+    if not segs:
+        return None
+    s = segs[-1]
+    pick = lambda f: s["charm_" + f] if charm and "charm_" + f in s else s[f]
+    if "one_in" in s:
+        return hunt_value(pick("one_in"), count)
+    rolls = hunt_value(pick("rolls"), count)
+    for st in hunt.get("states", []):
+        o = next(o for o in st["options"] if o["id"] == (states or {}).get(st["id"], st["default"]))
+        rolls += o.get("charm_add_rolls", o.get("add_rolls", 0)) if charm else o.get("add_rolls", 0)
+    return odds(base, rolls)
+
+
+def check_hunt(m, base, charm, what):
+    """A method's hunt: what one count is, what the odds are per, the odds by count (or DexNav's parameters), the
+    states, and its source; each of the method's `at` steps must be what the hunt gives at that count."""
+    h = m["hunt"]
+    what = f"{what} hunt"
+    check_entry(h, what, ("count_label",))
+    if h.get("count") not in HUNT_COUNTS:
+        raise ValueError(f"{what}: count must be one of {HUNT_COUNTS}, not {h.get('count')!r}")
+    if h.get("per") not in HUNT_PER:
+        raise ValueError(f"{what}: per must be one of {HUNT_PER}, not {h.get('per')!r}")
+    if "per_label" in h and not (isinstance(h["per_label"], str) and h["per_label"].strip()):
+        raise ValueError(f"{what}: per_label must be a line of text")
+    for f in ("max", "wrap"):
+        if f in h and not (isinstance(h[f], int) and h[f] >= 1):
+            raise ValueError(f"{what}: {f} must be a whole number from 1")
+    if len([k for k in ("by_count", "dexnav") if k in h]) != 1:
+        raise ValueError(f"{what}: needs exactly one of by_count / dexnav")
+    if "dexnav" in h:
+        missing = [k for k in DEXNAV_KEYS if k not in h["dexnav"]]
+        if missing or not charm:
+            raise ValueError(f"{what}: dexnav needs {missing or 'a game with a Shiny Charm'}")
+        return
+    segs = h["by_count"]
+    if not segs:
+        raise ValueError(f"{what}: by_count is empty")
+    froms = [s.get("from") for s in segs]
+    if not all(isinstance(f, int) and f >= 0 for f in froms) or froms != sorted(set(froms)):
+        raise ValueError(f"{what}: each segment needs a from, rising from 0 or more")
+    for i, s in enumerate(segs):
+        sw = f"{what} segment {i}"
+        kinds = [k for k in ("rolls", "one_in") if k in s]
+        if len(kinds) != 1:
+            raise ValueError(f"{sw}: needs exactly one of rolls / one_in")
+        if not charm and any(k.startswith("charm_") for k in s):
+            raise ValueError(f"{sw}: charm odds in a game without a Shiny Charm")
+        last = froms[i + 1] - 1 if i + 1 < len(segs) else None
+        for f in (kinds[0], "charm_" + kinds[0]):
+            if f not in s:
+                continue
+            v = s[f]
+            if isinstance(v, dict):
+                if last is None:
+                    raise ValueError(f"{sw}: the last segment needs a fixed {f}, not one that grows per count")
+                if set(v) != {"start", "per_count"}:
+                    raise ValueError(f"{sw}: {f} is a number or {{start, per_count}}")
+            for c in {froms[i], last if last is not None else froms[i]}:
+                n = hunt_value(v, c)
+                if f.endswith("rolls") and not (isinstance(n, int) and n >= 1):
+                    raise ValueError(f"{sw}: {f} must be a whole number from 1 (at count {c})")
+                if f.endswith("one_in") and not n > 1:
+                    raise ValueError(f"{sw}: {f} must be over 1 (at count {c})")
+    if "states" in h:
+        if not all("rolls" in s for s in segs):
+            raise ValueError(f"{what}: states add rolls, so every segment needs rolls")
+        for st in h["states"]:
+            ids = [o.get("id") for o in st.get("options", [])]
+            if not st.get("id") or not st.get("name") or not ids or len(ids) != len(set(ids)):
+                raise ValueError(f"{what}: a state needs an id, a name and options with distinct ids")
+            if st.get("default") not in ids:
+                raise ValueError(f"{what}: state {st['id']} default must be one of its options")
+            for o in st["options"]:
+                if not o.get("name"):
+                    raise ValueError(f"{what}: state {st['id']} option {o['id']} needs a name")
+                for f in ("add_rolls", "charm_add_rolls"):
+                    if f in o and not (isinstance(o[f], int) and o[f] >= 0):
+                        raise ValueError(f"{what}: state {st['id']} option {o['id']} {f} must be 0 or more")
+                if "charm_add_rolls" in o and not charm:
+                    raise ValueError(f"{what}: charm_add_rolls in a game without a Shiny Charm")
+    for i, step in enumerate(m.get("steps", [])):
+        if "at" not in step:
+            continue
+        for on in (False, True):
+            got = hunt_one_in(base, h, step["at"], charm=on)
+            kind = "one_in" if "one_in" in step else "rolls"
+            want = step.get("charm_" + kind, step[kind]) if on else step[kind]
+            want = want if kind == "one_in" else odds(base, want)
+            if got is None or abs(got - want) > 1e-9 * want:
+                raise ValueError(f"{what}: step {i} (at {step['at']}) says 1/{want:.1f}, the hunt gives "
+                                 f"{'nothing' if got is None else f'1/{got:.1f}'}" + (" with the charm" if on else ""))
+
+
 def check_method(m, base, charm, game):
     what = f"shiny_rules/{game}.json: {m.get('id')}"
     check_entry(m, what, ("id", "name", "plain", "detail"))
@@ -323,6 +457,8 @@ def check_method(m, base, charm, game):
             check_odds(step, base, charm, f"{what} step {i}")
     else:
         check_odds(m, base, charm, what)
+    if "hunt" in m:
+        check_hunt(m, base, charm, what)
 
 
 def check_rules(game, r):
@@ -407,7 +543,8 @@ def shiny_section(shiny, games, known, species):
         if locked:
             g["locks"] = locked
         out[game] = g
-    return {"games": out, "status": {k: shipped(e) for k, e in sorted(shiny["status"].items())}}
+    return {"games": out, "status": {k: shipped(e) for k, e in sorted(shiny["status"].items())},
+            "hunt_schema": HUNT_SCHEMA}
 
 
 def form_keys(path=None):
