@@ -1,7 +1,7 @@
 {
 "name": "Kanto",
 "grid": [22, 21],
-"games": ["red-blue", "yellow", "firered-leafgreen", "lets-go-pikachu-lets-go-eevee"],
+"games": ["red-blue", "yellow", "firered-leafgreen", "lets-go-pikachu-lets-go-eevee", "gold-silver", "crystal", "heartgold-soulsilver"],
 "places": {
 "pallet-town": {"n": "Pallet Town", "k": "town", "at": [4, 14], "url": "https://bulbapedia.bulbagarden.net/wiki/Pallet_Town"},
 "viridian-city": {"n": "Viridian City", "k": "town", "at": [4, 10], "url": "https://bulbapedia.bulbagarden.net/wiki/Viridian_City"},
@@ -88,6 +88,15 @@
 ["victory-road", "indigo-plateau", null]
 ],
 "alias": {
+"Pewter City": "pewter-city",
+"Mount Moon (2F)": "mt-moon",
+"Mount Moon Square": "mt-moon",
+"Pewter Museum of Science": "pewter-city",
+"Saffron City Magnet Train Station": "saffron-city",
+"Silph Co.": "silph-co",
+"Victory Road 1 (1F)": "victory-road",
+"Victory Road 1 (2F)": "victory-road",
+"Victory Road 1 (3F)": "victory-road",
 "Pallet Town": "pallet-town",
 "Viridian City": "viridian-city",
 "Cerulean City": "cerulean-city",

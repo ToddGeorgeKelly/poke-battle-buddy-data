@@ -1,4 +1,4 @@
-"""The places.json about to be committed, and the Kanto table behind it, against catch.json."""
+"""The places.json about to be committed, and the region tables behind it, against catch.json."""
 import json, os, pathlib
 import pytest
 import build_places as bp
@@ -24,9 +24,18 @@ def kanto(source):
 
 
 @pytest.fixture(scope="module")
-def catch_names(kanto):
-    catch = json.loads(CATCH_JSON.read_text())
-    return {catch["loc"][r[1]] for g in kanto["games"] for r in catch["games"][g]["en"]}
+def catch():
+    return json.loads(CATCH_JSON.read_text())
+
+
+def names_in(catch, games):
+    """Every catch.json place name used by any of the games."""
+    return {catch["loc"][r[1]] for g in games for r in catch["games"][g]["en"]}
+
+
+@pytest.fixture(scope="module")
+def catch_names(kanto, catch):
+    return names_in(catch, kanto["games"])
 
 
 def test_the_published_file_matches_a_fresh_build(doc, source):
@@ -37,10 +46,11 @@ def test_kanto_table_has_no_errors(kanto):
     assert bp.check("kanto", kanto) == []
 
 
-def test_kanto_covers_the_four_kanto_games(doc):
+def test_kanto_covers_the_kanto_games_and_the_johto_games_post_game(doc):
     assert doc["schema"] == 1
     assert doc["regions"]["kanto"]["games"] == ["red-blue", "yellow", "firered-leafgreen",
-                                                "lets-go-pikachu-lets-go-eevee"]
+                                                "lets-go-pikachu-lets-go-eevee", "gold-silver", "crystal",
+                                                "heartgold-soulsilver"]
 
 
 def test_routes_1_to_25_exist_and_19_to_21_are_sea(kanto):
@@ -62,8 +72,13 @@ def test_every_url_is_a_bulbapedia_wiki_page(kanto):
         assert p["url"].startswith("https://bulbapedia.bulbagarden.net/wiki/"), i
 
 
-def test_every_kanto_mainland_catch_name_maps_to_a_place(kanto, catch_names):
-    unmapped = sorted(n for n in catch_names if n not in kanto["alias"] and not bp.skipped(n, kanto["skip"]))
+def test_every_catch_name_maps_to_a_place_on_one_of_its_games_maps(source, catch):
+    unmapped = []
+    for game in sorted({g for r in source.values() for g in r["games"]}):
+        maps = [r for r in source.values() if game in r["games"]]
+        for n in sorted(names_in(catch, [game])):
+            if not any(n in r["alias"] or bp.skipped(n, r.get("skip", {})) for r in maps):
+                unmapped.append((game, n))
     assert unmapped == []
 
 
@@ -91,7 +106,9 @@ def test_no_alias_is_a_sevii_name(kanto):
     ("Victory Road 2 (3F)", "victory-road"), ("Cerulean City Trade", "cerulean-city"),
     ("Saffron City Fighting Dojo Gift", "fighting-dojo"), ("Revive Dome Fossil in Cinnabar Island Research Lab", "cinnabar-lab"),
     ("Pokemon Center (Road 3)", "route-3"), ("S.S. Anne dock", "vermilion-city"), ("S.S. Anne", "ss-anne"),
-    ("Celadon City Prize Corner", "celadon-game-corner"), ("Silph Co. Gift", "silph-co")])
+    ("Celadon City Prize Corner", "celadon-game-corner"), ("Silph Co. Gift", "silph-co"),
+    ("Victory Road 1 (2F)", "victory-road"), ("Mount Moon Square", "mt-moon"), ("Pewter Museum of Science", "pewter-city"),
+    ("Saffron City Magnet Train Station", "saffron-city"), ("Silph Co.", "silph-co")])
 def test_known_names_map_to_the_right_place(kanto, name, place):
     assert kanto["alias"][name] == place
 
@@ -149,3 +166,84 @@ def test_the_seven_islands_are_towns_joined_only_by_ferry(sevii):
     ("Three Isle Port", "three-isle-port"), ("Navel Rock", "navel-rock"), ("Birth Island", "birth-island")])
 def test_known_sevii_names_map_to_the_right_place(sevii, name, place):
     assert sevii["alias"][name] == place
+
+
+# MARK: Johto (G/S, Crystal and HG/SS; their Kanto rows go on Kanto's map)
+
+@pytest.fixture(scope="module")
+def johto(source):
+    return source["johto"]
+
+
+@pytest.fixture(scope="module")
+def johto_names(johto, catch):
+    return names_in(catch, johto["games"])
+
+
+def test_johto_table_has_no_errors(johto):
+    assert bp.check("johto", johto) == []
+
+
+def test_johto_covers_the_three_johto_games(doc):
+    assert doc["regions"]["johto"]["games"] == ["gold-silver", "crystal", "heartgold-soulsilver"]
+
+
+def test_johto_routes_26_to_48_exist_and_40_41_are_sea(johto):
+    for n in range(26, 49):
+        p = johto["places"][f"route-{n}"]
+        assert p["n"] == f"Route {n}" and p["k"] == ("sea" if n in (40, 41) else "route")
+        assert p["url"] == f"https://bulbapedia.bulbagarden.net/wiki/{'Kanto' if n <= 28 else 'Johto'}_Route_{n}"
+
+
+def test_the_ten_johto_towns_are_towns(johto):
+    towns = {i for i, p in johto["places"].items() if p["k"] == "town"}
+    assert towns == {"new-bark-town", "cherrygrove-city", "violet-city", "azalea-town", "goldenrod-city",
+                     "ecruteak-city", "olivine-city", "cianwood-city", "mahogany-town", "blackthorn-city"}
+
+
+def test_every_johto_alias_is_a_real_catch_name(johto, johto_names):
+    assert sorted(set(johto["alias"]) - johto_names) == []
+
+
+def test_every_johto_skip_entry_is_still_in_catch_json(johto, johto_names):
+    stale = [s for s in johto["skip"] if not any(bp.skipped(n, {s: ""}) for n in johto_names)]
+    assert stale == []
+
+
+def test_no_catch_name_is_on_both_johto_and_kanto(johto, kanto):
+    assert sorted(set(johto["alias"]) & set(kanto["alias"])) == []
+
+
+@pytest.mark.parametrize("name, place", [
+    ("Road 29", "route-29"), ("Road 26", "route-26"), ("Road 28", "route-28"), ("Road 47", "route-47"),
+    ("Road 47 (inside cave)", "route-47"), ("Road 47 (cave gate)", "cliff-edge-gate"),
+    ("Embedded Tower (Kyogre’s room)", "embedded-tower"), ("Safari Zone Gate", "safari-zone-gate"),
+    ("Safari Zone Wetland", "safari-zone"), ("Mount Silver (top)", "mt-silver"), ("Mount Silver (1F top)", "mt-silver"),
+    ("Tohjo Falls", "tohjo-falls"), ("Bell Tower (roof)", "bell-tower"), ("Burned Tower (B1F)", "burned-tower"),
+    ("Sprout Tower (3F)", "sprout-tower"), ("Slowpoke Well (B1F)", "slowpoke-well"), ("Team Rocket HQ", "team-rocket-hq"),
+    ("Goldenrod City Game Corner", "goldenrod-game-corner"), ("Goldenrod City (Bill's house)", "goldenrod-city"),
+    ("Violet City (Southwest House)", "violet-city"), ("Pokemon Center (Cianwood City)", "cianwood-city"),
+    ("Ruins of Alph (interior C)", "ruins-of-alph"), ("Dark Cave (Blackthorn City entrance)", "dark-cave"),
+    ("Mount Mortar (Upper Cave)", "mt-mortar"), ("Whirl Islands (B3F)", "whirl-islands"), ("Dragon's Den", "dragons-den"),
+    ("Ice Path (B2F)", "ice-path"), ("Lake of Rage", "lake-of-rage"), ("National Park", "national-park"),
+    ("Ilex Forest", "ilex-forest"), ("Union Cave (B2F)", "union-cave")])
+def test_known_johto_names_map_to_the_right_place(johto, name, place):
+    assert johto["alias"][name] == place
+
+
+def test_junk_and_off_map_names_stay_unmapped(johto):
+    for n in ("1093", "Wandert durch Johto", "Sinjoy Ruins", "Nacrene City (Dye's House)", "Unknown Area; all bugs"):
+        assert n not in johto["alias"] and bp.skipped(n, johto["skip"]), n
+
+
+def test_johto_buildings_sit_in_their_towns(johto):
+    inside = {i: p["in"] for i, p in johto["places"].items() if "in" in p}
+    assert inside == {"sprout-tower": "violet-city", "slowpoke-well": "azalea-town",
+                      "goldenrod-game-corner": "goldenrod-city", "burned-tower": "ecruteak-city",
+                      "team-rocket-hq": "mahogany-town"}
+
+
+def test_route_28_and_mt_silver_join_johto_through_the_league_gate(johto):
+    links = {frozenset(l[:2]) for l in johto["links"]}
+    assert frozenset(("route-26", "league-gate")) in links and frozenset(("league-gate", "route-28")) in links
+    assert frozenset(("route-28", "mt-silver")) in links
