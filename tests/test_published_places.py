@@ -105,3 +105,47 @@ def test_buildings_sit_in_their_towns(kanto):
     inside = {i: p["in"] for i, p in kanto["places"].items() if "in" in p}
     assert inside["pokemon-tower"] == "lavender-town" and inside["silph-co"] == "saffron-city"
     assert inside["pokemon-mansion"] == "cinnabar-island" and inside["ss-anne"] == "vermilion-city"
+
+
+# MARK: Sevii Islands (FR / LG's second map)
+
+@pytest.fixture(scope="module")
+def sevii(source):
+    return source["sevii"]
+
+
+def test_sevii_table_has_no_errors(sevii):
+    assert bp.check("sevii", sevii) == []
+
+
+def test_sevii_is_only_for_firered_leafgreen(doc):
+    assert doc["regions"]["sevii"]["games"] == ["firered-leafgreen"]
+
+
+def test_every_name_kanto_skips_as_sevii_maps_to_a_sevii_place(kanto, sevii, catch_names):
+    sevii_names = {n for n in catch_names if bp.skipped(n, kanto["skip"])} - {"1091", "Roaming Kanto"}
+    assert sorted(n for n in sevii_names if n not in sevii["alias"]) == []
+
+
+def test_every_sevii_alias_is_a_real_catch_name(sevii, catch_names):
+    assert sorted(set(sevii["alias"]) - catch_names) == []
+
+
+def test_no_catch_name_is_on_both_maps(kanto, sevii):
+    assert sorted(set(kanto["alias"]) & set(sevii["alias"])) == []
+
+
+def test_the_seven_islands_are_towns_joined_only_by_ferry(sevii):
+    towns = ["one-island", "two-island", "three-island", "four-island", "five-island", "six-island", "seven-island"]
+    assert all(sevii["places"][t]["k"] == "town" for t in towns)
+    ferried = {t for pair in sevii["ferry"] for t in pair}
+    assert set(towns) <= ferried
+
+
+@pytest.mark.parametrize("name, place", [
+    ("One Island", "one-island"), ("Kindle Road", "kindle-road"), ("Mount Ember Summit", "mt-ember"),
+    ("Mount Ember (B3F)", "mt-ember"), ("Icefall Cave (waterfall)", "icefall-cave"), ("Lost Cave (room 10)", "lost-cave"),
+    ("Altering Cave (A)", "altering-cave"), ("Viapos Chamber", "tanoby-ruins"), ("Monean Chamber", "tanoby-ruins"),
+    ("Three Isle Port", "three-isle-port"), ("Navel Rock", "navel-rock"), ("Birth Island", "birth-island")])
+def test_known_sevii_names_map_to_the_right_place(sevii, name, place):
+    assert sevii["alias"][name] == place

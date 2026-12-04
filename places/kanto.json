@@ -171,7 +171,7 @@
 "skip": {
 "1091": "junk name in PokeAPI: FR / LG's Japanese Colosseum Bonus Disc gift (Pikachu, Celebi), no place",
 "Roaming Kanto": "FR / LG's roaming beasts: any grass on the mainland, not one place",
-"One Island": "Sevii Islands (FR / LG), their own map later: One Island and its places",
+"One Island": "Sevii Islands (FR / LG), on the Sevii map (places/sevii.json): One Island and its places",
 "Kindle Road": "Sevii, One Island", "Treasure Beach": "Sevii, One Island", "Mount Ember": "Sevii, One Island", "Mount Ember Summit": "Sevii, One Island",
 "Cape Brink": "Sevii, Two Island",
 "Three Isle Port": "Sevii, Three Island", "Bond Bridge": "Sevii, Three Island", "Berry Forest": "Sevii, Three Island",

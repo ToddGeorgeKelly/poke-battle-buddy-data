@@ -94,6 +94,18 @@ def test_a_place_cut_off_from_the_first_town_is_an_error(tiny):
     assert any("cave" in e and "reach" in e for e in errors(tiny))
 
 
+def test_a_ferry_joins_islands_for_the_reach_check_only(tiny):
+    tiny["links"].remove(["sea-1", "cave", None])
+    tiny["ferry"] = [["port", "cave"]]
+    assert errors(tiny) == []
+    assert "ferry" not in bp.build({"tiny": tiny}, built="x")["regions"]["tiny"]
+
+
+def test_a_ferry_to_an_unknown_place_is_an_error(tiny):
+    tiny["ferry"] = [["port", "atlantis"]]
+    assert any("ferry" in e and "atlantis" in e for e in errors(tiny))
+
+
 def test_an_unknown_kind_is_an_error(tiny):
     tiny["places"]["cave"]["k"] = "volcano"
     assert any("volcano" in e for e in errors(tiny))

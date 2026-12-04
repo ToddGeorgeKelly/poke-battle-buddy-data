@@ -7,7 +7,9 @@ from it and lights the places a Pokemon is found.
 Hand-written, one file per region (places/kanto.json). Facts only: places, connections and grid spots come from
 written route descriptions ("Route 1 runs north from Pallet Town to Viridian City") and the app's own mockup, never
 from a map image or a game's data. Each place links to its Bulbapedia page; nothing from Bulbapedia is bundled.
-The `skip` list (catch.json names that belong to no place on this map) isn't shipped.
+The `skip` list (catch.json names that belong to no place on this map) isn't shipped, nor is `ferry` (pairs of
+places a ferry joins, like the Sevii Islands: they count as joined when checking every place can be reached, but no
+line is drawn).
 """
 import collections, datetime, json, os, sys
 import build_forms as bf
@@ -68,6 +70,12 @@ def check(rid, region):
         if frozenset((a, b)) in seen:
             out.append(f"{rid}: {a}-{b} is linked twice")
         seen.add(frozenset((a, b)))
+        graph[a].add(b)
+        graph[b].add(a)
+    for a, b in region.get("ferry", []):
+        for end in (a, b):
+            if end not in places:
+                out.append(f"{rid}: ferry {a}-{b} goes to unknown place {end}")
         graph[a].add(b)
         graph[b].add(a)
     start = next(iter(places))
