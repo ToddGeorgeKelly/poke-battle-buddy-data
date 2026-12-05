@@ -247,3 +247,107 @@ def test_route_28_and_mt_silver_join_johto_through_the_league_gate(johto):
     links = {frozenset(l[:2]) for l in johto["links"]}
     assert frozenset(("route-26", "league-gate")) in links and frozenset(("league-gate", "route-28")) in links
     assert frozenset(("route-28", "mt-silver")) in links
+
+
+# MARK: Hoenn (R/S, Emerald and OR/AS on one map; places only some of them have stay unlit in the others)
+
+HOENN_GAMES = ["ruby-sapphire", "emerald", "omega-ruby-alpha-sapphire"]
+HOENN_SEA = {105, 106, 107, 108, 109} | set(range(124, 135))
+
+
+@pytest.fixture(scope="module")
+def hoenn(source):
+    return source["hoenn"]
+
+
+@pytest.fixture(scope="module")
+def hoenn_names(hoenn, catch):
+    return names_in(catch, hoenn["games"])
+
+
+def test_hoenn_table_has_no_errors(hoenn):
+    assert bp.check("hoenn", hoenn) == []
+
+
+def test_hoenn_covers_the_three_hoenn_games(doc):
+    assert doc["regions"]["hoenn"]["games"] == HOENN_GAMES
+
+
+def test_hoenn_routes_101_to_134_exist_and_every_sea_route_is_drawn(hoenn):
+    for n in range(101, 135):
+        p = hoenn["places"][f"route-{n}"]
+        assert p["n"] == f"Route {n}" and p["k"] == ("sea" if n in HOENN_SEA else "route")
+        assert p["url"] == f"https://bulbapedia.bulbagarden.net/wiki/Hoenn_Route_{n}"
+        assert "at" in p
+
+
+def test_the_sixteen_hoenn_towns_are_towns(hoenn):
+    towns = {i for i, p in hoenn["places"].items() if p["k"] == "town"}
+    assert towns == {"littleroot-town", "oldale-town", "petalburg-city", "rustboro-city", "dewford-town",
+                     "slateport-city", "mauville-city", "verdanturf-town", "fallarbor-town", "lavaridge-town",
+                     "fortree-city", "lilycove-city", "mossdeep-city", "sootopolis-city", "pacifidlog-town",
+                     "ever-grande-city"}
+
+
+def test_places_only_some_hoenn_games_have_are_on_the_map(hoenn):
+    for i in ("battle-frontier", "artisan-cave", "desert-underpass", "altering-cave", "mirage-tower", "magma-hideout",
+              "sea-mauville", "battle-resort", "nameless-cavern", "crescent-isle", "fabled-cave", "gnarled-den",
+              "pathless-plain", "trackless-forest", "scorched-slab"):
+        assert i in hoenn["places"], i
+
+
+def test_every_hoenn_alias_is_a_real_catch_name(hoenn, hoenn_names):
+    assert sorted(set(hoenn["alias"]) - hoenn_names) == []
+
+
+def test_every_hoenn_skip_entry_is_still_in_catch_json(hoenn, hoenn_names):
+    stale = [s for s in hoenn["skip"] if not any(bp.skipped(n, {s: ""}) for n in hoenn_names)]
+    assert stale == []
+
+
+@pytest.mark.parametrize("name, place", [
+    ("Road 101", "route-101"), ("Route 101", "route-101"), ("Road 124 (underwater)", "route-124"),
+    ("Route 134", "route-134"), ("Petalburg Woods", "petalburg-woods"), ("Granite Cave (B2F)", "granite-cave"),
+    ("Granite Cave", "granite-cave"), ("Meteor Falls (back/small room)", "meteor-falls"),
+    ("Mount Pyre (summit)", "mt-pyre"), ("Mt. Pyre", "mt-pyre"), ("Sky Pillar Apex", "sky-pillar"),
+    ("Sky Pillar", "sky-pillar"), ("Cave of Origin (B1F)", "cave-of-origin"), ("Shoal Cave (low-tide)", "shoal-cave"),
+    ("Weather Institute (Road 119)", "weather-institute"), ("Gift in Weather Institute", "weather-institute"),
+    ("Safari Zone (NE/acro bike area)", "safari-zone"), ("Safari Zone - North West", "safari-zone"),
+    ("Hoenn Battle Frontier", "battle-frontier"), ("Artisan Cave", "artisan-cave"),
+    ("Desert Underpass", "desert-underpass"), ("Altering Cave", "altering-cave"), ("Mirage Tower", "mirage-tower"),
+    ("Magma Hideout", "magma-hideout"), ("Team Aqua Hideout", "aqua-hideout"), ("Aqua Hideout", "aqua-hideout"),
+    ("Victory Road (B1F)", "victory-road"), ("Mossdeep City (Steven's house)", "mossdeep-city"),
+    ("Gift from Steven in Mossdeep City", "mossdeep-city"), ("Hatch from Egg in Lavaridge Town", "lavaridge-town"),
+    ("From Professor Birch in Route 101", "route-101"), ("Revive from Old Amber", "rustboro-city"),
+    ("Revive Root Fossil", "rustboro-city"), ("Gift in Southern Island", "southern-island"),
+    ("Sea Mauville", "sea-mauville"), ("Abandoned Ship", "abandoned-ship"), ("Nameless Cavern", "nameless-cavern"),
+    ("Crescent Isle", "crescent-isle"), ("Battle Resort", "battle-resort"), ("Scorched Slab", "scorched-slab"),
+    ("New Mauville (entrance)", "new-mauville"), ("Island Cave", "island-cave"), ("Seafloor Cavern", "seafloor-cavern")])
+def test_known_hoenn_names_map_to_the_right_place(hoenn, name, place):
+    assert hoenn["alias"][name] == place
+
+
+def test_junk_and_placeless_hoenn_names_stay_unmapped(hoenn):
+    for n in ("1089", "Roaming Hoenn", "Marine Cave", "Terra Cave", "Mirage Cave", "Mirage Forest", "Mirage Mountain",
+              "Mirage Area", "Soaring in the Sky", "Faraway Island", "Navel Rock", "Birth Island"):
+        assert n not in hoenn["alias"] and bp.skipped(n, hoenn["skip"]), n
+
+
+def test_hoenn_buildings_sit_in_their_towns_or_places(hoenn):
+    inside = {i: p["in"] for i, p in hoenn["places"].items() if "in" in p}
+    assert inside == {"aqua-hideout": "lilycove-city", "cave-of-origin": "sootopolis-city",
+                      "magma-hideout": "jagged-pass", "artisan-cave": "battle-frontier"}
+
+
+def test_hoenn_sea_loop_runs_slateport_to_pacifidlog_to_ever_grande(hoenn):
+    links = {frozenset(l[:2]) for l in hoenn["links"]}
+    chain = ["slateport-city", "route-134", "route-133", "route-132", "pacifidlog-town", "route-131", "route-130",
+             "route-129", "route-128", "ever-grande-city"]
+    for a, b in zip(chain, chain[1:]):
+        assert frozenset((a, b)) in links, (a, b)
+
+
+def test_hoenn_islands_reached_by_boat_or_soaring_are_ferried(hoenn):
+    ferried = {t for pair in hoenn["ferry"] for t in pair}
+    assert {"southern-island", "battle-frontier", "battle-resort", "crescent-isle", "fabled-cave", "gnarled-den",
+            "nameless-cavern", "pathless-plain", "trackless-forest"} <= ferried
