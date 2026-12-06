@@ -373,3 +373,146 @@ def test_hoenn_islands_reached_by_boat_or_soaring_are_ferried(hoenn):
     ferried = {t for pair in hoenn["ferry"] for t in pair}
     assert {"southern-island", "battle-frontier", "battle-resort", "crescent-isle", "fabled-cave", "gnarled-den",
             "nameless-cavern", "pathless-plain", "trackless-forest"} <= ferried
+
+
+# MARK: Sinnoh (D/P, Platinum and BD/SP on one map; Legends: Arceus's Hisui isn't this map)
+
+SINNOH_GAMES = ["diamond-pearl", "platinum", "brilliant-diamond-shining-pearl"]
+SINNOH_SEA = {218, 219, 220, 223, 230}
+
+
+@pytest.fixture(scope="module")
+def sinnoh(source):
+    return source["sinnoh"]
+
+
+@pytest.fixture(scope="module")
+def sinnoh_names(sinnoh, catch):
+    return names_in(catch, sinnoh["games"])
+
+
+def test_sinnoh_table_has_no_errors(sinnoh):
+    assert bp.check("sinnoh", sinnoh) == []
+
+
+def test_sinnoh_covers_the_three_sinnoh_games_but_not_legends_arceus(doc):
+    assert doc["regions"]["sinnoh"]["games"] == SINNOH_GAMES
+    assert not any("legends-arceus" in r["games"] for r in doc["regions"].values())
+
+
+def test_sinnoh_routes_201_to_230_exist_and_every_sea_route_is_drawn(sinnoh):
+    for n in range(201, 231):
+        p = sinnoh["places"][f"route-{n}"]
+        assert p["n"] == f"Route {n}" and p["k"] == ("sea" if n in SINNOH_SEA else "route")
+        assert p["url"] == f"https://bulbapedia.bulbagarden.net/wiki/Sinnoh_Route_{n}"
+        assert "at" in p
+
+
+def test_the_sinnoh_towns_the_league_and_the_battle_zone_areas_are_towns(sinnoh):
+    towns = {i for i, p in sinnoh["places"].items() if p["k"] == "town"}
+    assert towns == {"twinleaf-town", "sandgem-town", "jubilife-city", "canalave-city", "oreburgh-city",
+                     "floaroma-town", "eterna-city", "hearthome-city", "solaceon-town", "veilstone-city",
+                     "pastoria-city", "celestic-town", "snowpoint-city", "sunyshore-city", "pokemon-league",
+                     "fight-area", "survival-area", "resort-area"}
+
+
+def test_places_only_some_sinnoh_games_have_are_on_the_map(sinnoh):
+    for i in ("stark-mountain", "route-225", "route-230", "resort-area", "distortion-world", "turnback-cave",
+              "pal-park", "flower-paradise", "hall-of-origin", "newmoon-island", "fullmoon-island"):
+        assert i in sinnoh["places"], i
+
+
+def test_every_sinnoh_alias_is_a_real_catch_name(sinnoh, sinnoh_names):
+    assert sorted(set(sinnoh["alias"]) - sinnoh_names) == []
+
+
+def test_every_sinnoh_skip_entry_is_still_in_catch_json(sinnoh, sinnoh_names):
+    stale = [s for s in sinnoh["skip"] if not any(bp.skipped(n, {s: ""}) for n in sinnoh_names)]
+    assert stale == []
+
+
+@pytest.mark.parametrize("name, place", [
+    ("Road 201", "route-201"), ("Route 201", "route-201"), ("Route 201 - PokeRadar", "route-201"),
+    ("Road 204 (north, towards Floaroma Town)", "route-204"), ("Route 204: South - Surf", "route-204"),
+    ("Road 210 (west, towards Celestic Town)", "route-210"), ("Route 212: North - Honey Tree (Rare)", "route-212"),
+    ("Route 219 - Surf", "route-219"), ("Road 226", "route-226"), ("Route 226 (Island House)", "route-226"),
+    ("Route 230 - Swarm", "route-230"), ("Twinleaf Town - Surf", "twinleaf-town"), ("Canalave City", "canalave-city"),
+    ("Eterna City (west gate)", "eterna-city"), ("Eterna City Condominiums", "eterna-city"),
+    ("Hearthome City (west gate)", "hearthome-city"), ("Oreburgh Mining Museum", "oreburgh-city"),
+    ("Oreburgh City (Gift - Revive Skull Fossil)", "oreburgh-city"), ("Snowpoint City (Northwest House)", "snowpoint-city"),
+    ("Floaroma Town (Gift - Have a Pokémon Let's Go Savefile)", "floaroma-town"), ("Veilstone City", "veilstone-city"),
+    ("Sinnoh League", "pokemon-league"), ("Pokemon League - Surf", "pokemon-league"),
+    ("Mount Coronet (1F Road 207)", "mt-coronet"), ("Mt. Coronet: Snow Area (Night)", "mt-coronet"),
+    ("Mount Coronet (exterior blizzard)", "mt-coronet"), ("Spear Pillar", "spear-pillar"),
+    ("Hall of Origin", "hall-of-origin"), ("Distortion World", "distortion-world"),
+    ("Oreburgh Gate (B1F)", "oreburgh-gate"), ("Oreburgh Gate: B1F - Surf", "oreburgh-gate"),
+    ("Oreburgh mine (1F)", "oreburgh-mine"), ("Oreburgh Mine: B1F", "oreburgh-mine"),
+    ("Ravaged Path - Surf", "ravaged-path"), ("Floaroma Meadow - Honey Tree", "floaroma-meadow"),
+    ("Valley Windworks - Swarm", "valley-windworks"), ("Fuego Ironworks", "fuego-ironworks"),
+    ("Eterna Forest (Night)", "eterna-forest"), ("Old Chateau (2F private room)", "old-chateau"),
+    ("Old Chateau: Dining Room", "old-chateau"), ("Wayward Cave (B1F)", "wayward-cave"),
+    ("Wayward Cave: 1F", "wayward-cave"), ("Lost Tower (5F)", "lost-tower"), ("Lost Tower: 3F (Night)", "lost-tower"),
+    ("Solaceon Ruins (B4F D)", "solaceon-ruins"), ("Solaceon Ruins", "solaceon-ruins"),
+    ("Trophy Garden: Daily Pokemon", "trophy-garden"), ("Great Marsh Area 3", "great-marsh"),
+    ("Great Marsh: Area 1 - Super Rod", "great-marsh"), ("Great Marsh: Daily Binocular Pokemon", "great-marsh"),
+    ("Lake Verity (before Galactic intervention)", "lake-verity"), ("Lake Verity - Surf", "lake-verity"),
+    ("Lake Valor", "lake-valor"), ("Lake Valor Cavern", "valor-cavern"), ("Lake Valor: Cave", "valor-cavern"),
+    ("Lake Acuity Cavern", "acuity-cavern"), ("Lake Acuity: Cave", "acuity-cavern"),
+    ("Acuity Lakefront (Night)", "acuity-lakefront"), ("Valor Lakefront", "valor-lakefront"),
+    ("Snowpoint Temple (B5F)", "snowpoint-temple"), ("Snowpoint Temple: 1F", "snowpoint-temple"),
+    ("Iron Island (B2F left)", "iron-island"), ("Iron Island area", "iron-island"),
+    ("Iron Island: Outside - Surf", "iron-island"), ("Iron Island (Gift - From Riley)", "iron-island"),
+    ("Newmoon Island", "newmoon-island"), ("Sendoff Spring (Night)", "sendoff-spring"),
+    ("Turnback Cave (pillar 2)", "turnback-cave"), ("Turnback Cave: Past 3rd Pillar Room", "turnback-cave"),
+    ("Maniac Tunnel (26+ different Unown caught)", "ruin-maniac-cave"),
+    ("Ruin Maniac Cave (0–9 different Unown caught)", "ruin-maniac-cave"), ("Ruins Maniac's Cave", "ruin-maniac-cave"),
+    ("Ruins Maniac's Cave: Valor Lakefront", "ruin-maniac-cave"), ("Victory Road (inside exit)", "victory-road"),
+    ("Victory Road: Nat Dex Area B1F - Surf", "victory-road"), ("Flower Paradise", "flower-paradise"),
+    ("Resort Area - Surf", "resort-area"), ("Stark Mountain (Heatran Chamber)", "stark-mountain"),
+    ("Stark Mountain: Deepest", "stark-mountain"), ("Stark Mountain - PokeRadar", "stark-mountain")])
+def test_known_sinnoh_names_map_to_the_right_place(sinnoh, name, place):
+    assert sinnoh["alias"][name] == place
+
+
+def test_junk_grand_underground_and_ramanas_park_names_stay_unmapped(sinnoh, sinnoh_names):
+    for n in ("1092", "Roaming Sinnoh", "Sinnoh (Roaming)", "Grand Underground: Big Bluff Cavern (Beginning)",
+              "Grand Underground: Whiteout Cave (Rare Spawn)", "Ramanas Park: Kanto Room", "Ramanas Park: Soul Room"):
+        assert n not in sinnoh["alias"] and bp.skipped(n, sinnoh["skip"]), n
+    underground = [n for n in sinnoh_names if n.startswith(("Grand Underground", "Ramanas Park"))]
+    assert underground and all(bp.skipped(n, sinnoh["skip"]) for n in underground)
+
+
+def test_sinnoh_buildings_sit_in_their_towns_or_places(sinnoh):
+    inside = {i: p["in"] for i, p in sinnoh["places"].items() if "in" in p}
+    assert inside == {"old-chateau": "eterna-forest", "snowpoint-temple": "snowpoint-city",
+                      "acuity-cavern": "lake-acuity", "valor-cavern": "lake-valor",
+                      "hall-of-origin": "spear-pillar", "distortion-world": "spear-pillar",
+                      "iron-island": "canalave-city", "victory-road": "pokemon-league",
+                      "oreburgh-mine": "oreburgh-city", "lost-tower": "route-209", "trophy-garden": "route-212",
+                      "ruin-maniac-cave": "route-214", "turnback-cave": "sendoff-spring"}
+
+
+def test_sinnoh_main_road_runs_twinleaf_to_the_league(sinnoh):
+    links = {frozenset(l[:2]) for l in sinnoh["links"]}
+    chain = ["twinleaf-town", "route-201", "sandgem-town", "route-202", "jubilife-city", "route-203",
+             "oreburgh-gate", "oreburgh-city", "route-207", "mt-coronet", "route-208", "hearthome-city", "route-212",
+             "pastoria-city", "route-213", "valor-lakefront", "route-222", "sunyshore-city", "route-223",
+             "pokemon-league"]
+    for a, b in zip(chain, chain[1:]):
+        assert frozenset((a, b)) in links, (a, b)
+
+
+def test_the_battle_zone_loops_fight_area_to_survival_area_to_resort_area(sinnoh):
+    links = {frozenset(l[:2]) for l in sinnoh["links"]}
+    loop = ["fight-area", "route-225", "survival-area", "route-226", "route-228", "route-229", "route-230",
+            "fight-area"]
+    for a, b in zip(loop, loop[1:]):
+        assert frozenset((a, b)) in links, (a, b)
+    assert {frozenset(("route-226", "route-227")), frozenset(("route-227", "stark-mountain")),
+            frozenset(("route-229", "resort-area"))} <= links
+
+
+def test_sinnoh_islands_reached_by_boat_are_ferried(sinnoh):
+    # Iron Island is a tag beside Canalave instead, like the lake caverns.
+    ferried = {t for pair in sinnoh["ferry"] for t in pair}
+    assert {"fullmoon-island", "newmoon-island", "fight-area"} <= ferried
