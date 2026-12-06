@@ -336,7 +336,29 @@ def test_junk_and_placeless_hoenn_names_stay_unmapped(hoenn):
 def test_hoenn_buildings_sit_in_their_towns_or_places(hoenn):
     inside = {i: p["in"] for i, p in hoenn["places"].items() if "in" in p}
     assert inside == {"aqua-hideout": "lilycove-city", "cave-of-origin": "sootopolis-city",
-                      "magma-hideout": "jagged-pass", "artisan-cave": "battle-frontier"}
+                      "magma-hideout": "jagged-pass", "artisan-cave": "battle-frontier",
+                      "magma-hideout-lilycove": "lilycove-city"}
+
+
+@pytest.mark.parametrize("game, name, place", [
+    # Ruby's Team Magma Hideout is on Lilycove's coast, where Sapphire's (and Emerald's) Aqua Hideout is; from
+    # Emerald on it's in Jagged Pass.
+    ("ruby-sapphire", "Team Magma Hideout", "magma-hideout-lilycove"),
+    ("ruby-sapphire", "Team Aqua Hideout", "aqua-hideout"),
+    ("emerald", "Team Magma Hideout", "magma-hideout"), ("emerald", "Magma Hideout", "magma-hideout"),
+    ("omega-ruby-alpha-sapphire", "Magma Hideout", "magma-hideout"),
+    ("omega-ruby-alpha-sapphire", "Aqua Hideout", "aqua-hideout"),
+    # R/S/E's Mirage Island is off Route 130; in OR/AS the name means the roaming Mirage spots, so no place.
+    ("ruby-sapphire", "Mirage Island", "mirage-island"), ("emerald", "Mirage Island", "mirage-island"),
+    ("omega-ruby-alpha-sapphire", "Mirage Island", None)])
+def test_shared_hoenn_names_go_to_each_games_own_place(hoenn, game, name, place):
+    assert bp.place_for(hoenn, game, name) == place
+
+
+def test_every_game_alias_is_a_real_catch_name_of_its_game(source, catch):
+    stale = [(rid, g, n) for rid, r in source.items() for g, names in r.get("game_alias", {}).items()
+             for n in names if n not in names_in(catch, [g])]
+    assert stale == []
 
 
 def test_hoenn_sea_loop_runs_slateport_to_pacifidlog_to_ever_grande(hoenn):

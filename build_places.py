@@ -9,7 +9,9 @@ written route descriptions ("Route 1 runs north from Pallet Town to Viridian Cit
 from a map image or a game's data. Each place links to its Bulbapedia page; nothing from Bulbapedia is bundled.
 The `skip` list (catch.json names that belong to no place on this map) isn't shipped, nor is `ferry` (pairs of
 places a ferry joins, like the Sevii Islands: they count as joined when checking every place can be reached, but no
-line is drawn).
+line is drawn). `game_alias` ({game id: {name: place id or null}}) overrides `alias` for one game, where a name
+several games share means another place (or none) in it: Ruby's Team Magma Hideout is by Lilycove, not in Jagged
+Pass; OR/AS's Mirage Island is any Mirage spot.
 """
 import collections, datetime, json, os, sys
 import build_forms as bf
@@ -19,12 +21,19 @@ KINDS = {"town", "route", "sea", "cave", "building", "area"}
 ROUTES = {"route", "sea"}
 WIKI = "https://bulbapedia.bulbagarden.net/wiki/"
 SHIPPED = ("name", "grid", "games", "places", "links", "alias")
+OPTIONAL = ("game_alias",)  # shipped only when a region has one
 
 
 def skipped(name, skip):
     """Whether a catch.json name is on the skip list: the name itself, or one of its floors or areas ("Lost Cave
     (room 1)")."""
     return any(name == s or name.startswith(s + " (") for s in skip)
+
+
+def place_for(region, game, name):
+    """The place a game's catch.json name is on this map, or None: the game's own alias first, then the shared one."""
+    own = region.get("game_alias", {}).get(game, {})
+    return own[name] if name in own else region["alias"].get(name)
 
 
 def check(rid, region):
@@ -92,6 +101,14 @@ def check(rid, region):
             out.append(f"{rid}: alias {name!r} points at unknown place {i}")
         if skipped(name, region.get("skip", {})):
             out.append(f"{rid}: {name!r} is both aliased and skipped")
+    for game, names in region.get("game_alias", {}).items():
+        if game not in region["games"]:
+            out.append(f"{rid}: game_alias for {game}, which isn't one of this map's games")
+        for name, i in names.items():
+            if i is not None and i not in places:
+                out.append(f"{rid}: {game} alias {name!r} points at unknown place {i}")
+            if skipped(name, region.get("skip", {})):
+                out.append(f"{rid}: {game} alias {name!r} is skipped too")
     return out
 
 
@@ -101,7 +118,7 @@ def build(regions, built):
     if problems:
         raise SystemExit("\n".join(problems))
     return {"schema": SCHEMA, "built": built,
-            "regions": {rid: {k: r[k] for k in SHIPPED} for rid, r in regions.items()}}
+            "regions": {rid: {k: r[k] for k in SHIPPED + OPTIONAL if k in r} for rid, r in regions.items()}}
 
 
 def load(root=None):

@@ -273,6 +273,12 @@ competitive format, with their common moves, items, abilities, Tera types, EV sp
     place (`Mount Moon (B1F)` and `Mt. Moon` → `mt-moon`; `Road 2 (north, towards Pewter City)` → `route-2`), and
     gifts and trades go to the most specific place there is (`Saffron City Fighting Dojo Gift` → `fighting-dojo`,
     `Cerulean City Trade` → `cerulean-city`). A name not in `alias` isn't on this map.
+  - **Per-game aliases** (optional, shipped only when a region has one): `"game_alias": {<game id>: {<name>: <id> or
+    null}}` overrides `alias` for one of the map's games, where a name the games share means another place there, or
+    none (`null`: the row isn't on the map). Hoenn: R/S's `Team Magma Hideout` → `magma-hideout-lilycove` (on
+    Lilycove's coast, where the Aqua Hideout is; from Emerald on it's in Jagged Pass); OR/AS's `Mirage Island` →
+    `null` (any Mirage spot, not R/S/E's island off Route 130). The build fails on a game the map isn't for, an
+    unknown id, or a name that's also skipped.
   - **Hand-written** (`places/kanto.json`, one place or link per line). Facts only: places, connections and spots come
     from written route descriptions and the app's own mockup, never traced from a map image or taken from a game's
     data (or a decompilation's map grid); no map is bundled or linked. `skip` (not shipped) lists the catch.json

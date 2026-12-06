@@ -134,3 +134,33 @@ def test_write_keeps_the_file_when_only_built_changed(tmp_path, tiny):
     assert json.loads(path.read_text())["built"] == "a"
     tiny["places"]["home"]["n"] = "Home Village"
     assert bp.write(bp.build({"tiny": tiny}, built="c"), str(path))
+
+
+# MARK: Per-game aliases (one map for several games where a name means a different place in one of them)
+
+def test_a_game_alias_overrides_the_shared_alias_for_that_game_only(tiny):
+    tiny["games"] = ["red-blue", "yellow"]
+    tiny["game_alias"] = {"yellow": {"Port City Trade": "ship", "Road 1": None}}
+    assert errors(tiny) == []
+    assert bp.place_for(tiny, "yellow", "Port City Trade") == "ship"
+    assert bp.place_for(tiny, "red-blue", "Port City Trade") == "port"
+    assert bp.place_for(tiny, "yellow", "Road 1") is None
+    assert bp.place_for(tiny, "red-blue", "Road 1") == "road-1"
+    assert bp.place_for(tiny, "red-blue", "Far Island") is None
+
+
+def test_build_ships_game_alias_only_when_a_region_has_one(tiny):
+    assert "game_alias" not in bp.build({"tiny": tiny}, built="x")["regions"]["tiny"]
+    tiny["game_alias"] = {"red-blue": {"Road 1": None}}
+    assert bp.build({"tiny": tiny}, built="x")["regions"]["tiny"]["game_alias"] == {"red-blue": {"Road 1": None}}
+
+
+def test_a_game_alias_for_another_game_or_an_unknown_place_is_an_error(tiny):
+    tiny["game_alias"] = {"gold-silver": {"Road 1": None}, "red-blue": {"Port City Trade": "lighthouse"}}
+    text = " ".join(errors(tiny))
+    assert "gold-silver" in text and "lighthouse" in text
+
+
+def test_a_game_alias_for_a_skipped_name_is_an_error(tiny):
+    tiny["game_alias"] = {"red-blue": {"Far Island": "port"}}
+    assert any("Far Island" in e for e in errors(tiny))
