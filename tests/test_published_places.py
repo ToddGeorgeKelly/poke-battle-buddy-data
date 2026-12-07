@@ -516,3 +516,150 @@ def test_sinnoh_islands_reached_by_boat_are_ferried(sinnoh):
     # Iron Island is a tag beside Canalave instead, like the lake caverns.
     ferried = {t for pair in sinnoh["ferry"] for t in pair}
     assert {"fullmoon-island", "newmoon-island", "fight-area"} <= ferried
+
+
+# MARK: Unova (Black/White and Black 2/White 2 on one map)
+
+UNOVA_GAMES = ["black-white", "black-2-white-2"]
+UNOVA_SEA = {17, 21}
+
+
+@pytest.fixture(scope="module")
+def unova(source):
+    return source["unova"]
+
+
+@pytest.fixture(scope="module")
+def unova_names(unova, catch):
+    return names_in(catch, unova["games"])
+
+
+def test_unova_table_has_no_errors(unova):
+    assert bp.check("unova", unova) == []
+
+
+def test_unova_covers_black_white_and_black_2_white_2(doc):
+    assert doc["regions"]["unova"]["games"] == UNOVA_GAMES
+
+
+def test_unova_routes_1_to_23_exist_and_the_sea_routes_are_sea(unova):
+    for n in range(1, 24):
+        p = unova["places"][f"route-{n}"]
+        assert p["n"] == f"Route {n}" and p["k"] == ("sea" if n in UNOVA_SEA else "route")
+        assert p["url"] == f"https://bulbapedia.bulbagarden.net/wiki/Unova_Route_{n}"
+        assert "at" in p
+
+
+def test_the_unova_towns_and_the_league_are_towns(unova):
+    towns = {i for i, p in unova["places"].items() if p["k"] == "town"}
+    assert towns == {"nuvema-town", "accumula-town", "striaton-city", "nacrene-city", "castelia-city",
+                     "nimbasa-city", "driftveil-city", "mistralton-city", "icirrus-city", "opelucid-city",
+                     "lacunosa-town", "undella-town", "black-city-white-forest", "anville-town", "aspertia-city",
+                     "virbank-city", "floccesy-town", "lentimas-town", "humilau-city", "pokemon-league"}
+
+
+def test_black_city_and_white_forest_are_one_spot(unova):
+    p = unova["places"]["black-city-white-forest"]
+    assert p["n"] == "Black City / White Forest" and "at" in p
+    assert not {"black-city", "white-forest"} & set(unova["places"])
+
+
+def test_places_only_one_unova_pair_has_are_on_the_map(unova):
+    for i in ("aspertia-city", "virbank-city", "floccesy-town", "floccesy-ranch", "virbank-complex",
+              "castelia-sewers", "relic-passage", "lentimas-town", "reversal-mountain", "strange-house",
+              "humilau-city", "seaside-cave", "nature-preserve", "underground-ruins", "clay-tunnel",
+              "route-19", "route-20", "route-21", "route-22", "route-23",
+              "cold-storage", "challengers-cave", "liberty-garden", "trial-chamber", "ns-castle"):
+        assert i in unova["places"], i
+
+
+def test_every_unova_alias_is_a_real_catch_name(unova, unova_names):
+    assert sorted(set(unova["alias"]) - unova_names) == []
+
+
+def test_every_unova_skip_entry_is_still_in_catch_json(unova, unova_names):
+    stale = [s for s in unova["skip"] if not any(bp.skipped(n, {s: ""}) for n in unova_names)]
+    assert stale == []
+
+
+@pytest.mark.parametrize("name, place", [
+    ("Road 1", "route-1"), ("Road 10 (Victory Road gate)", "route-10"), ("Road 17", "route-17"),
+    ("Road 23", "route-23"), ("Route 2 (Hidden Grotto)", "route-2"), ("Route 13 (Hidden Grotto – Giant Chasm)", "route-13"),
+    ("Route 6 (Hidden Grotto – Mistralton Cave)", "route-6"), ("Weather Institute (Road 6)", "route-6"),
+    ("Nuvema Town", "nuvema-town"), ("Accumula Town", "accumula-town"), ("Nacrene City (dyes-house)", "nacrene-city"),
+    ("Nacrene City (west gate)", "nacrene-city"), ("Nacrene Museum", "nacrene-museum"),
+    ("Game Freak HQ 1F (Castelia City)", "castelia-city"), ("Castelia Sewers", "castelia-sewers"),
+    ("Castelia Sewers (unknown area 38)", "castelia-sewers"), ("Relic Tunnel (PWT entrance)", "relic-passage"),
+    ("Relic Tunnel (Castelia Sewers entrance)", "relic-passage"), ("Relic Castle (C)", "relic-castle"),
+    ("Desert Resort (entrance)", "desert-resort"), ("Dreamyard (B1F)", "dreamyard"), ("Wellspring Cave", "wellspring-cave"),
+    ("Pinwheel Forest (rumination-field)", "pinwheel-forest"), ("Pinwheel Forest (Hidden Grotto – Inner area)", "pinwheel-forest"),
+    ("Driftveil Drawbridge", "driftveil-drawbridge"), ("Cold Storage", "cold-storage"),
+    ("Chargestone Cave (B2F)", "chargestone-cave"), ("Mistralton Cave", "mistralton-cave"),
+    ("Guidance Chamber", "mistralton-cave"), ("Clay Tunnel", "clay-tunnel"), ("Underground Ruins", "underground-ruins"),
+    ("Rocky Mountain Room", "underground-ruins"), ("Glacier Room", "underground-ruins"), ("Iron Room", "underground-ruins"),
+    ("Twist Mountain (b4f)", "twist-mountain"), ("Celestial Tower (5F)", "celestial-tower"),
+    ("Dragonspiral Tower (outside)", "dragonspiral-tower"), ("Moor of Icirrus", "moor-of-icirrus"),
+    ("Challengers Cave (B2F)", "challengers-cave"), ("Victory Road (unknown area 60)", "victory-road"),
+    ("Victory Road 2 (unknown area 71)", "victory-road"), ("Victory Road (7F)", "victory-road"),
+    ("Trial Chamber", "trial-chamber"), ("N's Castle (throne-room)", "ns-castle"), ("Village Bridge", "village-bridge"),
+    ("Giant Chasm (forest cave)", "giant-chasm"), ("Giant Chasm (Hidden Grotto)", "giant-chasm"),
+    ("Undella Bay", "undella-bay"), ("Abundant Shrine (Hidden Grotto – Shrine)", "abundant-shrine"),
+    ("Lostlorn Forest (Hidden Grotto)", "lostlorn-forest"), ("Marvelous Bridge", "marvelous-bridge"),
+    ("P2 Laboratory", "p2-laboratory"), ("Lighthouse Basement", "liberty-garden"),
+    ("Floccesy Ranch (inner)", "floccesy-ranch"), ("Virbank Complex (outer)", "virbank-complex"),
+    ("Reversal Mountain (unknown area 52)", "reversal-mountain"), ("Strange House (B1F)", "strange-house"),
+    ("Seaside Cave (1F)", "seaside-cave"), ("Humilau City", "humilau-city"), ("Nature Sanctuary", "nature-preserve")])
+def test_known_unova_names_map_to_the_right_place(unova, name, place):
+    assert unova["alias"][name] == place
+
+
+def test_mislabelled_unova_rows_stay_unmapped(unova):
+    # Black/White's roaming Tornadus and Thundurus come through as "Team Flare Secret HQ".
+    n = "Team Flare Secret HQ"
+    assert n not in unova["alias"] and bp.skipped(n, unova["skip"])
+
+
+def test_unova_buildings_sit_in_their_towns_or_places(unova):
+    inside = {i: p["in"] for i, p in unova["places"].items() if "in" in p}
+    assert inside == {"nacrene-museum": "nacrene-city", "castelia-sewers": "castelia-city",
+                      "virbank-complex": "virbank-city", "underground-ruins": "clay-tunnel",
+                      "trial-chamber": "victory-road",
+                      "challengers-cave": "route-9", "moor-of-icirrus": "route-8",
+                      "strange-house": "reversal-mountain", "ns-castle": "pokemon-league"}
+
+
+def test_unova_main_road_runs_nuvema_to_the_league(unova):
+    links = {frozenset(l[:2]) for l in unova["links"]}
+    chain = ["nuvema-town", "route-1", "accumula-town", "route-2", "striaton-city", "route-3", "nacrene-city",
+             "pinwheel-forest", "castelia-city", "route-4", "nimbasa-city", "route-5", "driftveil-drawbridge",
+             "driftveil-city", "route-6", "chargestone-cave", "mistralton-city", "route-7", "twist-mountain",
+             "icirrus-city", "route-8", "route-9", "opelucid-city", "route-10", "victory-road", "pokemon-league"]
+    for a, b in zip(chain, chain[1:]):
+        assert frozenset((a, b)) in links, (a, b)
+
+
+def test_unova_east_loops_opelucid_to_undella_to_nimbasa(unova):
+    links = {frozenset(l[:2]) for l in unova["links"]}
+    chain = ["opelucid-city", "route-11", "village-bridge", "route-12", "lacunosa-town", "route-13", "undella-town",
+             "route-14", "black-city-white-forest", "route-15", "marvelous-bridge", "route-16", "nimbasa-city"]
+    for a, b in zip(chain, chain[1:]):
+        assert frozenset((a, b)) in links, (a, b)
+
+
+def test_black_2_white_2_roads_join_the_old_map(unova):
+    links = {frozenset(l[:2]) for l in unova["links"]}
+    for chain in (["aspertia-city", "route-19", "floccesy-town", "route-20", "virbank-city"],
+                  ["route-13", "giant-chasm", "route-22", "humilau-city", "route-21", "seaside-cave", "undella-bay",
+                   "undella-town"],
+                  ["giant-chasm", "route-23", "victory-road"],
+                  ["lentimas-town", "reversal-mountain", "undella-town"],
+                  ["castelia-city", "relic-passage", "relic-castle"]):
+        for a, b in zip(chain, chain[1:]):
+            assert frozenset((a, b)) in links, (a, b)
+
+
+def test_unova_places_reached_by_boat_plane_or_train_are_ferried(unova):
+    ferried = {frozenset(pair) for pair in unova["ferry"]}
+    assert {frozenset(("virbank-city", "castelia-city")), frozenset(("liberty-garden", "castelia-city")),
+            frozenset(("anville-town", "nimbasa-city")), frozenset(("lentimas-town", "mistralton-city")),
+            frozenset(("nature-preserve", "mistralton-city"))} <= ferried
