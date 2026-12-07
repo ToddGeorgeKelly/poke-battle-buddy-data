@@ -164,3 +164,22 @@ def test_a_game_alias_for_another_game_or_an_unknown_place_is_an_error(tiny):
 def test_a_game_alias_for_a_skipped_name_is_an_error(tiny):
     tiny["game_alias"] = {"red-blue": {"Far Island": "port"}}
     assert any("Far Island" in e for e in errors(tiny))
+
+
+# MARK: Big towns (a city drawn as a larger tile, like Lumiose)
+
+def test_a_big_town_is_fine_and_ships_inside_its_place(tiny):
+    tiny["places"]["port"]["big"] = True
+    assert errors(tiny) == []
+    assert bp.build({"tiny": tiny}, built="x")["regions"]["tiny"]["places"]["port"]["big"] is True
+
+
+def test_only_a_town_may_be_big(tiny):
+    tiny["places"]["cave"]["big"] = True
+    assert any("cave" in e and "big" in e for e in errors(tiny))
+
+
+def test_big_must_be_true(tiny):
+    for bad in (False, 1, "yes"):
+        tiny["places"]["port"]["big"] = bad
+        assert any("port" in e and "big" in e for e in errors(tiny)), bad

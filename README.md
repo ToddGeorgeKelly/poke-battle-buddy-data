@@ -264,7 +264,9 @@ competitive format, with their common moves, items, abilities, Tera types, EV sp
     `area` for a forest or the Safari Zone), `url` its Bulbapedia page (the app links to it). A top-level place has
     `at`, `[column, row]` on the region's `grid` (0-based, west to east and north to south; no two share a spot); a
     building inside a town has `in`, the town's id, and no `at` (draw it as a tag on its town). Routes are places
-    too: their `at` is where the route's number pill sits, and it doubles as the bend where a route turns.
+    too: their `at` is where the route's number pill sits, and it doubles as the bend where a route turns. A town
+    may have `"big": true` (Kalos's Lumiose City, where five routes meet) to be drawn as a larger tile; only a town
+    may be big and the value must be `true`. It ships inside the place, so older app versions just ignore it.
   - **Links** are the lines to draw, each once, in either direction: `["pallet-town", "route-1", "route-1"]`. The
     third value is the route the line is part of (light it with that route), or `null` for a way through that isn't
     a route (a cave mouth, the Underground Paths, Diglett's Cave, Victory Road to the Plateau, the Power Plant's

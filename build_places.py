@@ -11,7 +11,8 @@ The `skip` list (catch.json names that belong to no place on this map) isn't shi
 places a ferry joins, like the Sevii Islands: they count as joined when checking every place can be reached, but no
 line is drawn). `game_alias` ({game id: {name: place id or null}}) overrides `alias` for one game, where a name
 several games share means another place (or none) in it: Ruby's Team Magma Hideout is by Lilycove, not in Jagged
-Pass; OR/AS's Mirage Island is any Mirage spot.
+Pass; OR/AS's Mirage Island is any Mirage spot. A town may carry `"big": true` (Kalos's Lumiose City) to be drawn
+as a larger tile; it ships inside the place, and older app versions ignore it.
 """
 import collections, datetime, json, os, sys
 import build_forms as bf
@@ -49,6 +50,11 @@ def check(rid, region):
             out.append(f"{rid}: {i} has no name")
         if not str(p.get("url", "")).startswith(WIKI):
             out.append(f"{rid}: {i} url isn't a Bulbapedia wiki page: {p.get('url')}")
+        if "big" in p:
+            if p["k"] != "town":
+                out.append(f"{rid}: {i} is big, but only a town may be big")
+            if p["big"] is not True:
+                out.append(f"{rid}: {i} has big {p['big']!r}; it must be true")
         if "in" in p:
             if p["in"] not in places:
                 out.append(f"{rid}: {i} is in unknown place {p['in']}")

@@ -663,3 +663,127 @@ def test_unova_places_reached_by_boat_plane_or_train_are_ferried(unova):
     assert {frozenset(("virbank-city", "castelia-city")), frozenset(("liberty-garden", "castelia-city")),
             frozenset(("anville-town", "nimbasa-city")), frozenset(("lentimas-town", "mistralton-city")),
             frozenset(("nature-preserve", "mistralton-city"))} <= ferried
+
+
+# MARK: Kalos (X/Y)
+
+@pytest.fixture(scope="module")
+def kalos(source):
+    return source["kalos"]
+
+
+@pytest.fixture(scope="module")
+def kalos_names(kalos, catch):
+    return names_in(catch, kalos["games"])
+
+
+def test_kalos_table_has_no_errors(kalos):
+    assert bp.check("kalos", kalos) == []
+
+
+def test_kalos_is_only_for_x_y(doc):
+    # Legends: Z-A isn't a game of this map, so its rows stay unmapped.
+    assert doc["regions"]["kalos"]["games"] == ["x-y"]
+
+
+def test_kalos_routes_1_to_22_exist_with_spots(kalos):
+    for n in range(1, 23):
+        p = kalos["places"][f"route-{n}"]
+        assert p["n"] == f"Route {n}" and p["k"] == "route"
+        assert p["url"] == f"https://bulbapedia.bulbagarden.net/wiki/Kalos_Route_{n}"
+        assert "at" in p
+
+
+def test_the_kalos_towns_and_the_league_are_towns(kalos):
+    towns = {i for i, p in kalos["places"].items() if p["k"] == "town"}
+    assert towns == {"vaniville-town", "aquacorde-town", "santalune-city", "lumiose-city", "camphrier-town",
+                     "ambrette-town", "cyllage-city", "geosenge-town", "shalour-city", "coumarine-city",
+                     "laverre-city", "dendemille-town", "anistar-city", "couriway-town", "snowbelle-city",
+                     "kiloude-city", "pokemon-league"}
+    assert kalos["places"]["pokemon-league"]["url"] == "https://bulbapedia.bulbagarden.net/wiki/Pokémon_League_(Kalos)"
+
+
+def test_lumiose_is_the_one_big_town(kalos):
+    assert [i for i, p in kalos["places"].items() if p.get("big")] == ["lumiose-city"]
+    assert kalos["places"]["lumiose-city"]["big"] is True
+
+
+def test_lumiose_joins_routes_4_5_13_14_and_16(kalos):
+    links = {frozenset(l[:2]) for l in kalos["links"]}
+    for n in (4, 5, 13, 14, 16):
+        assert frozenset(("lumiose-city", f"route-{n}")) in links, n
+
+
+def test_kalos_places_without_catches_are_left_off(kalos):
+    for i in ("parfum-palace", "sea-spirits-den", "battle-chateau", "power-plant", "poke-ball-factory",
+              "chamber-of-emptiness"):
+        assert i not in kalos["places"], i
+
+
+def test_every_kalos_alias_is_a_real_catch_name(kalos, kalos_names):
+    assert sorted(set(kalos["alias"]) - kalos_names) == []
+
+
+def test_every_kalos_skip_entry_is_still_in_catch_json(kalos, kalos_names):
+    stale = [s for s in kalos["skip"] if not any(bp.skipped(n, {s: ""}) for n in kalos_names)]
+    assert stale == []
+
+
+def test_every_x_y_name_is_aliased_or_skipped(kalos, kalos_names):
+    assert len(kalos_names) == 62
+    assert sorted(n for n in kalos_names if n not in kalos["alias"] and not bp.skipped(n, kalos["skip"])) == []
+
+
+@pytest.mark.parametrize("name, place", [
+    ("Route 2", "route-2"), ("Route 3 - Surf", "route-3"), ("Route 7 - Interact", "route-7"),
+    ("Route 8 - Fish", "route-8"), ("Route 12 - Fish", "route-12"), ("Route 22", "route-22"),
+    ("Azure Bay", "azure-bay"), ("Azure Bay - Fish", "azure-bay"), ("Cyllage City - Fish", "cyllage-city"),
+    ("Cyllage City - Rock Smash", "cyllage-city"), ("Glittering Cave - Rock Smash", "glittering-cave"),
+    ("Lost Hotel (Tuesdays)", "lost-hotel"), ("Pokémon Village (Thursdays)", "pokemon-village"),
+    ("Lumiose City - Professor Sycamore", "lumiose-city"), ("Starter Pokémon", "aquacorde-town"),
+    ("Revive Archen", "fossil-lab"), ("Revive Old Amber", "fossil-lab"), ("Revive Jaw Fossil", "fossil-lab"),
+    ("Friend Safari", "friend-safari"), ("Team Flare's Lab", "team-flare-secret-hq"),
+    ("Santalune Forest", "santalune-forest"), ("Connecting Cave", "connecting-cave"),
+    ("Reflection Cave", "reflection-cave"), ("Frost Cavern", "frost-cavern"), ("Terminus Cave", "terminus-cave"),
+    ("Victory Road", "victory-road"), ("Ambrette Town", "ambrette-town"), ("Shalour City", "shalour-city"),
+    ("Couriway Town", "couriway-town")])
+def test_known_kalos_names_map_to_the_right_place(kalos, name, place):
+    assert kalos["alias"][name] == place
+
+
+def test_kalos_roaming_stays_unmapped(kalos):
+    n = "Kalos (Roaming)"
+    assert n not in kalos["alias"] and bp.skipped(n, kalos["skip"])
+
+
+def test_kalos_buildings_sit_in_their_towns(kalos):
+    inside = {i: p["in"] for i, p in kalos["places"].items() if "in" in p}
+    assert inside == {"fossil-lab": "ambrette-town", "team-flare-secret-hq": "geosenge-town",
+                      "friend-safari": "kiloude-city"}
+
+
+def test_kalos_main_road_runs_vaniville_to_the_league(kalos):
+    links = {frozenset(l[:2]) for l in kalos["links"]}
+    chain = ["vaniville-town", "route-1", "aquacorde-town", "route-2", "santalune-forest", "route-3",
+             "santalune-city", "route-4", "lumiose-city", "route-5", "camphrier-town", "route-7", "connecting-cave",
+             "route-8", "cyllage-city", "route-10", "geosenge-town", "route-11", "reflection-cave", "shalour-city",
+             "route-12", "coumarine-city", "route-13", "lumiose-city", "route-14", "laverre-city", "route-15",
+             "dendemille-town", "route-17", "anistar-city", "route-18", "couriway-town", "route-19",
+             "snowbelle-city", "route-21", "victory-road", "pokemon-league"]
+    for a, b in zip(chain, chain[1:]):
+        assert frozenset((a, b)) in links, (a, b)
+
+
+def test_kalos_side_roads(kalos):
+    links = {frozenset(l[:2]) for l in kalos["links"]}
+    for chain in (["route-7", "route-6"], ["route-8", "ambrette-town", "route-9", "glittering-cave"],
+                  ["route-12", "azure-bay"], ["lumiose-city", "route-16", "route-15"],
+                  ["route-15", "lost-hotel", "route-16"], ["dendemille-town", "frost-cavern"],
+                  ["route-18", "terminus-cave"], ["snowbelle-city", "route-20", "pokemon-village"],
+                  ["santalune-city", "route-22", "victory-road"]):
+        for a, b in zip(chain, chain[1:]):
+            assert frozenset((a, b)) in links, (a, b)
+
+
+def test_kiloude_is_reached_by_train_from_lumiose(kalos):
+    assert {frozenset(p) for p in kalos["ferry"]} == {frozenset(("kiloude-city", "lumiose-city"))}
