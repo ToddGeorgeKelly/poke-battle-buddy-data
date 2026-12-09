@@ -267,6 +267,9 @@ competitive format, with their common moves, items, abilities, Tera types, EV sp
     too: their `at` is where the route's number pill sits, and it doubles as the bend where a route turns. A town
     may have `"big": true` (Kalos's Lumiose City, where five routes meet) to be drawn as a larger tile; only a town
     may be big and the value must be `true`. It ships inside the place, so older app versions just ignore it.
+  - **Labels** (optional, shipped only when a region has them): `"labels": [{"n": "Melemele Island", "at": [column,
+    row]}]` is text drawn on the map that isn't a place, like Alola's four island names. Each needs a name and a spot
+    on the grid that no place (or other label) has. Older app versions just ignore the key.
   - **Links** are the lines to draw, each once, in either direction: `["pallet-town", "route-1", "route-1"]`. The
     third value is the route the line is part of (light it with that route), or `null` for a way through that isn't
     a route (a cave mouth, the Underground Paths, Diglett's Cave, Victory Road to the Plateau, the Power Plant's

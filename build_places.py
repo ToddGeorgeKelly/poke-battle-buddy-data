@@ -12,7 +12,9 @@ places a ferry joins, like the Sevii Islands: they count as joined when checking
 line is drawn). `game_alias` ({game id: {name: place id or null}}) overrides `alias` for one game, where a name
 several games share means another place (or none) in it: Ruby's Team Magma Hideout is by Lilycove, not in Jagged
 Pass; OR/AS's Mirage Island is any Mirage spot. A town may carry `"big": true` (Kalos's Lumiose City) to be drawn
-as a larger tile; it ships inside the place, and older app versions ignore it.
+as a larger tile; it ships inside the place, and older app versions ignore it. A region may carry `labels`
+([{"n": name, "at": [column, row]}], Alola's island names): text drawn on the map that isn't a place, each on a grid
+spot of its own (not a place's spot); shipped only when a region has them, and older app versions ignore them.
 """
 import collections, datetime, json, os, sys
 import build_forms as bf
@@ -22,7 +24,7 @@ KINDS = {"town", "route", "sea", "cave", "building", "area"}
 ROUTES = {"route", "sea"}
 WIKI = "https://bulbapedia.bulbagarden.net/wiki/"
 SHIPPED = ("name", "grid", "games", "places", "links", "alias")
-OPTIONAL = ("game_alias",)  # shipped only when a region has one
+OPTIONAL = ("game_alias", "labels")  # shipped only when a region has one
 
 
 def skipped(name, skip):
@@ -70,6 +72,19 @@ def check(rid, region):
         if tuple(p["at"]) in spots:
             out.append(f"{rid}: {i} and {spots[tuple(p['at'])]} share the spot {p['at']}")
         spots[tuple(p["at"])] = i
+    for label in region.get("labels", []):
+        name = label.get("n")
+        if not name:
+            out.append(f"{rid}: label {label} has no name")
+        if "at" not in label:
+            out.append(f"{rid}: label {name} has no spot")
+            continue
+        x, y = label["at"]
+        if not (0 <= x < cols and 0 <= y < rows):
+            out.append(f"{rid}: label {name} at {label['at']} is outside the grid {region['grid']}")
+        if tuple(label["at"]) in spots:
+            out.append(f"{rid}: label {name} at {label['at']} is on {spots[tuple(label['at'])]}'s spot")
+        spots[tuple(label["at"])] = f"label {name}"
     seen = set()
     graph = collections.defaultdict(set)
     for a, b, r in region["links"]:

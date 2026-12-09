@@ -183,3 +183,33 @@ def test_big_must_be_true(tiny):
     for bad in (False, 1, "yes"):
         tiny["places"]["port"]["big"] = bad
         assert any("port" in e and "big" in e for e in errors(tiny)), bad
+
+
+# MARK: Map labels (names drawn on the map that aren't places, like Alola's island names)
+
+def test_labels_are_fine_and_ship_only_when_a_region_has_them(tiny):
+    assert "labels" not in bp.build({"tiny": tiny}, built="x")["regions"]["tiny"]
+    tiny["labels"] = [{"n": "Tiny Island", "at": [3, 0]}]
+    assert errors(tiny) == []
+    assert bp.build({"tiny": tiny}, built="x")["regions"]["tiny"]["labels"] == [{"n": "Tiny Island", "at": [3, 0]}]
+
+
+def test_a_label_needs_a_name(tiny):
+    tiny["labels"] = [{"n": "", "at": [3, 0]}, {"at": [1, 1]}]
+    assert len([e for e in errors(tiny) if "label" in e and "name" in e]) == 2
+
+
+def test_a_label_outside_the_grid_or_without_a_spot_is_an_error(tiny):
+    tiny["labels"] = [{"n": "Far Off", "at": [4, 0]}, {"n": "Nowhere"}]
+    text = " ".join(errors(tiny))
+    assert "Far Off" in text and "grid" in text and "Nowhere" in text
+
+
+def test_a_label_on_a_places_spot_is_an_error(tiny):
+    tiny["labels"] = [{"n": "Over The Port", "at": [2, 0]}]
+    assert any("Over The Port" in e and "port" in e for e in errors(tiny))
+
+
+def test_two_labels_on_one_spot_is_an_error(tiny):
+    tiny["labels"] = [{"n": "North", "at": [3, 0]}, {"n": "South", "at": [3, 0]}]
+    assert any("North" in e and "South" in e for e in errors(tiny))

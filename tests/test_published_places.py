@@ -787,3 +787,193 @@ def test_kalos_side_roads(kalos):
 
 def test_kiloude_is_reached_by_train_from_lumiose(kalos):
     assert {frozenset(p) for p in kalos["ferry"]} == {frozenset(("kiloude-city", "lumiose-city"))}
+
+
+# MARK: Alola (Sun/Moon and Ultra Sun/Ultra Moon on one map; four islands joined by boat)
+
+ALOLA_GAMES = ["sun-moon", "ultra-sun-ultra-moon"]
+
+
+@pytest.fixture(scope="module")
+def alola(source):
+    return source["alola"]
+
+
+@pytest.fixture(scope="module")
+def alola_names(alola, catch):
+    return names_in(catch, alola["games"])
+
+
+def alola_links(alola):
+    return {frozenset(l[:2]) for l in alola["links"]}
+
+
+def test_alola_table_has_no_errors(alola):
+    assert bp.check("alola", alola) == []
+
+
+def test_alola_covers_sun_moon_and_ultra_sun_ultra_moon(doc):
+    assert doc["regions"]["alola"]["games"] == ALOLA_GAMES
+
+
+def test_alola_routes_1_to_17_exist_with_spots(alola):
+    for n in range(1, 18):
+        p = alola["places"][f"route-{n}"]
+        assert p["n"] == f"Route {n}" and p["k"] == "route"
+        assert p["url"] == f"https://bulbapedia.bulbagarden.net/wiki/Alola_Route_{n}"
+        assert "at" in p
+
+
+def test_the_alola_towns_and_the_league_are_towns(alola):
+    towns = {i for i, p in alola["places"].items() if p["k"] == "town"}
+    assert towns == {"iki-town", "hauoli-city", "heahea-city", "paniola-town", "konikoni-city", "malie-city",
+                     "tapu-village", "po-town", "seafolk-village", "pokemon-league"}
+    assert alola["places"]["hauoli-city"]["n"] == "Hau'oli City"
+    assert alola["places"]["pokemon-league"]["url"] == "https://bulbapedia.bulbagarden.net/wiki/Pokémon_League_(Alola)"
+
+
+def test_ultra_space_and_poke_pelago_stay_unmapped(alola, alola_names):
+    for n in ("Poké Pelago", "Ultra Space Wilds", "Ultra Crater", "Ultra Deep Sea", "Ultra Desert", "Ultra Forest",
+              "Ultra Jungle", "Ultra Plant", "Ultra Ruin", "Gift from Ultra Recon Squad in Ultra Megalopolis"):
+        assert n in alola_names and n not in alola["alias"] and bp.skipped(n, alola["skip"]), n
+    assert not {"poke-pelago", "ultra-space", "ultra-wormhole", "ultra-space-wilds", "ultra-megalopolis"} & \
+        set(alola["places"])
+
+
+def test_places_only_one_alola_pair_has_are_on_the_map(alola):
+    # Only Ultra Sun / Ultra Moon have rows here (Sun / Moon greys them, like any place without the Pokemon), and
+    # the other way round for the Altar and Secluded Shore.
+    for i in ("mahalo-trail", "sandy-cave", "dividing-peak-tunnel", "ulaula-beach", "altar-of-the-sunne-moone",
+              "secluded-shore"):
+        assert "at" in alola["places"][i], i
+
+
+def test_every_alola_alias_is_a_real_catch_name(alola, alola_names):
+    assert sorted(set(alola["alias"]) - alola_names) == []
+
+
+def test_every_alola_skip_entry_is_still_in_catch_json(alola, alola_names):
+    stale = [s for s in alola["skip"] if not any(bp.skipped(n, {s: ""}) for n in alola_names)]
+    assert stale == []
+
+
+def test_every_sun_moon_and_ultra_sun_ultra_moon_name_is_aliased_or_skipped(alola, alola_names):
+    assert len(alola_names) == 348
+    assert sorted(n for n in alola_names if n not in alola["alias"] and not bp.skipped(n, alola["skip"])) == []
+
+
+@pytest.mark.parametrize("name, place", [
+    ("Route 1", "route-1"), ("Route 1 (Day)", "route-1"), ("Route 1 - Starter Pokémon", "route-1"),
+    ("Iki Town - Starter Pokémon", "iki-town"), ("Route 4 (Night & SOS only)", "route-4"),
+    ("Route 8 - Island Scan (Tuesday)", "route-8"), ("Route 13 - Fish Special (SOS only)", "route-13"),
+    ("Route 17 (Weather SOS only)", "route-17"), ("Hau'oli City (QR Code Required)", "hauoli-city"),
+    ("Hau'oli City - Surf", "hauoli-city"), ("Hau'oli Cemetery (Night)", "hauoli-cemetery"),
+    ("Melemele Sea - Fish Special (Night & SOS only)", "melemele-sea"), ("Kala'e Bay - Surf", "kalae-bay"),
+    ("Ten Carat Hill - Surf", "ten-carat-hill"), ("Mahalo Trail", "mahalo-trail"),
+    ("Ruins of Conflict", "ruins-of-conflict"), ("Sandy Cave", "sandy-cave"),
+    ("Totem Size: Heahea City", "heahea-city"), ("Paniola Town - Fish", "paniola-town"),
+    ("Paniola Ranch (Day)", "paniola-ranch"), ("Brooklet Hill - Surf (Night)", "brooklet-hill"),
+    ("Wela Volcano Park (SOS only)", "wela-volcano-park"), ("Lush Jungle (Weather SOS only)", "lush-jungle"),
+    ("Diglett's Tunnel", "digletts-tunnel"), ("Dividing Peak Tunnel", "dividing-peak-tunnel"),
+    ("Konikoni City", "konikoni-city"), ("Memorial Hill", "memorial-hill"),
+    ("Akala Outskirts - Fish Special", "akala-outskirts"), ("Ruins of Life", "ruins-of-life"),
+    ("Hano Beach - Shaking Grass", "hano-beach"), ("Exchange Old Amber in Route 8", "route-8"),
+    ("Exchange Root in Route 8", "route-8"), ("Malie Garden (Day & Weather SOS only)", "malie-garden"),
+    ("Mount Hokulani - Island Scan (Saturday)", "mount-hokulani"), ("Blush Mountain", "blush-mountain"),
+    ("Secluded Shore - Surf", "secluded-shore"), ("Ula'ula Beach", "ulaula-beach"),
+    ("Haina Desert (Weather SOS only)", "haina-desert"), ("Ruins of Abundance", "ruins-of-abundance"),
+    ("Tapu Village (Day)", "tapu-village"), ("Thrifty Megamart (SOS only)", "thrifty-megamart"),
+    ("Gift in Aether House", "aether-house"), ("Convert 10 or more Cells in Route 16", "route-16"),
+    ("Ula'ula Meadow", "ulaula-meadow"), ("Lake of the Sunne", "lake-of-the-sunne-moone"),
+    ("Lake of the Moone", "lake-of-the-sunne-moone"), ("Mount Lanakila (Night)", "mount-lanakila"),
+    ("Seafolk Village - Fish", "seafolk-village"), ("Poni Wilds - Surf Special", "poni-wilds"),
+    ("Ancient Poni Path (Day)", "ancient-poni-path"),
+    ("Gift from Wicke in Aether Foundation/Ancient Poni Path", "ancient-poni-path"),
+    ("Poni Breaker Coast - Surf", "poni-breaker-coast"), ("Ruins of Hope", "ruins-of-hope"),
+    ("Exeggutor Island (Weather SOS only)", "exeggutor-island"), ("Vast Poni Canyon - Surf", "vast-poni-canyon"),
+    ("Altar of the Sunne", "altar-of-the-sunne-moone"), ("Altar of the Moone", "altar-of-the-sunne-moone"),
+    ("Poni Grove (SOS only)", "poni-grove"), ("Poni Plains - Shaking Trees", "poni-plains"),
+    ("Poni Meadow (Night)", "poni-meadow"), ("Resolution Cave", "resolution-cave"), ("Poni Coast", "poni-coast"),
+    ("Poni Gauntlet - Fish", "poni-gauntlet"), ("Gift from Gladion in the Aether Paradise", "aether-paradise"),
+    ("Team Rocket's Castle", "aether-paradise")])
+def test_known_alola_names_map_to_the_right_place(alola, name, place):
+    assert alola["alias"][name] == place
+
+
+def test_alola_buildings_sit_in_their_places(alola):
+    inside = {i: p["in"] for i, p in alola["places"].items() if "in" in p}
+    assert inside == {"aether-house": "route-15"}
+
+
+def test_alola_places_without_catches_are_left_off(alola):
+    for i in ("royal-avenue", "big-wave-beach", "heahea-beach", "pikachu-valley", "hano-grand-resort",
+              "hokulani-observatory", "shady-house", "plains-grotto", "battle-tree", "poni-beach", "pokemon-school"):
+        assert i not in alola["places"], i
+
+
+@pytest.mark.parametrize("chain", [
+    # Melemele
+    ["ruins-of-conflict", "mahalo-trail", "iki-town", "route-1", "hauoli-city", "route-2", "route-3",
+     "melemele-meadow", "seaward-cave", "kalae-bay"],
+    # Akala
+    ["heahea-city", "route-4", "paniola-town", "paniola-ranch", "route-5", "lush-jungle", "route-8",
+     "dividing-peak-tunnel", "route-7", "route-6", "heahea-city", "digletts-tunnel", "route-9", "konikoni-city"],
+    ["route-9", "memorial-hill", "akala-outskirts", "ruins-of-life"],
+    # Ula'ula
+    ["route-10", "malie-city", "route-11", "route-12", "route-13", "tapu-village", "route-15", "route-16",
+     "ulaula-meadow", "route-17", "po-town"],
+    ["route-13", "haina-desert", "ruins-of-abundance"],
+    ["tapu-village", "mount-lanakila", "pokemon-league"],
+    # Poni
+    ["seafolk-village", "poni-wilds", "ancient-poni-path", "poni-grove", "poni-plains", "poni-coast",
+     "poni-gauntlet"],
+    ["ancient-poni-path", "vast-poni-canyon", "altar-of-the-sunne-moone"],
+    ["ancient-poni-path", "poni-breaker-coast", "ruins-of-hope"],
+    ["poni-plains", "poni-meadow", "resolution-cave"]])
+def test_alola_roads_on_each_island(alola, chain):
+    links = alola_links(alola)
+    for a, b in zip(chain, chain[1:]):
+        assert frozenset((a, b)) in links, (a, b)
+
+
+def test_alola_side_spots_hang_off_their_roads(alola):
+    links = alola_links(alola)
+    for a, b in (("route-1", "ten-carat-hill"), ("route-1", "melemele-sea"), ("route-2", "hauoli-cemetery"),
+                 ("route-2", "berry-fields"), ("route-2", "verdant-cavern"), ("route-2", "sandy-cave"),
+                 ("route-5", "brooklet-hill"), ("route-7", "wela-volcano-park"), ("heahea-city", "hano-beach"),
+                 ("route-10", "mount-hokulani"), ("malie-city", "malie-garden"), ("route-12", "blush-mountain"),
+                 ("route-12", "secluded-shore"), ("route-12", "ulaula-beach"), ("route-14", "thrifty-megamart"),
+                 ("tapu-village", "route-14"), ("ulaula-meadow", "lake-of-the-sunne-moone")):
+        assert frozenset((a, b)) in links, (a, b)
+
+
+def test_alola_islands_are_joined_by_boat_not_by_lines(alola):
+    ferried = {frozenset(pair) for pair in alola["ferry"]}
+    assert {frozenset(("hauoli-city", "heahea-city")), frozenset(("heahea-city", "malie-city")),
+            frozenset(("malie-city", "seafolk-village")), frozenset(("hauoli-city", "aether-paradise")),
+            frozenset(("seafolk-village", "exeggutor-island"))} <= ferried
+    islands = [{"iki-town", "hauoli-city", "kalae-bay"}, {"heahea-city", "konikoni-city", "route-8"},
+               {"malie-city", "tapu-village", "po-town"}, {"seafolk-village", "poni-gauntlet"}]
+    reach = {}
+    for a, b, _ in alola["links"]:
+        reach.setdefault(a, set()).add(b)
+        reach.setdefault(b, set()).add(a)
+
+    def island_of(start):
+        seen, todo = {start}, [start]
+        while todo:
+            for n in reach.get(todo.pop(), ()):
+                if n not in seen:
+                    seen.add(n)
+                    todo.append(n)
+        return seen
+    for k, island in enumerate(islands):
+        whole = island_of(next(iter(island)))
+        assert island <= whole, island
+        for other in islands[k + 1:]:
+            assert not other & whole, (island, other)
+
+
+def test_alola_island_names_are_drawn_as_labels(alola, doc):
+    assert [l["n"] for l in alola["labels"]] == ["Melemele Island", "Akala Island", "Ula'ula Island", "Poni Island"]
+    assert doc["regions"]["alola"]["labels"] == alola["labels"]
