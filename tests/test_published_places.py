@@ -977,3 +977,215 @@ def test_alola_islands_are_joined_by_boat_not_by_lines(alola):
 def test_alola_island_names_are_drawn_as_labels(alola, doc):
     assert [l["n"] for l in alola["labels"]] == ["Melemele Island", "Akala Island", "Ula'ula Island", "Poni Island"]
     assert doc["regions"]["alola"]["labels"] == alola["labels"]
+
+
+# MARK: Galar (Sword/Shield on one map; main Galar, the Isle of Armor and the Crown Tundra as three blocks joined by
+# train)
+
+GALAR_TOWNS = {"postwick", "wedgehurst", "motostoke", "turffield", "hulbury", "stow-on-side", "ballonlea",
+               "hammerlocke", "circhester", "spikemuth", "wyndon", "freezington"}
+WILD_AREA = ["meetup-spot", "rolling-fields", "dappled-grove", "watchtower-ruins", "west-lake-axewell",
+             "east-lake-axewell", "axews-eye", "south-lake-miloch", "giants-seat", "north-lake-miloch",
+             "motostoke-riverbank", "bridge-field", "stony-wilderness", "dusty-bowl", "giants-mirror",
+             "hammerlocke-hills", "giants-cap", "lake-of-outrage"]
+ISLE_OF_ARMOR = ["fields-of-honor", "soothing-wetlands", "forest-of-focus", "challenge-beach",
+                 "brawlers-cave", "challenge-road", "courageous-cavern", "loop-lagoon", "training-lowlands",
+                 "warm-up-tunnel", "potbottom-desert", "workout-sea", "stepping-stone-sea", "insular-sea",
+                 "honeycalm-sea", "honeycalm-island"]
+CROWN_TUNDRA = ["slippery-slope", "max-lair", "freezington", "frostpoint-field", "giants-bed", "old-cemetery",
+                "snowslide-slope", "tunnel-to-the-top", "path-to-the-peak", "crown-shrine", "giants-foot",
+                "roaring-sea-caves", "frigid-sea", "three-point-pass", "ballimere-lake", "lakeside-cave",
+                "dyna-tree-hill"]
+# Small spots inside a zone, drawn as a tag on it when lit (like Hammerlocke's Energy Plant), so the crowded DLC
+# blocks stay readable on a phone.
+GALAR_INSIDE = {"energy-plant": "hammerlocke", "battle-tower": "wyndon", "master-dojo": "fields-of-honor",
+                "iron-ruins": "giants-bed", "rock-peak-ruins": "giants-bed", "iceberg-ruins": "snowslide-slope",
+                "split-decision-ruins": "three-point-pass"}
+
+
+@pytest.fixture(scope="module")
+def galar(source):
+    return source["galar"]
+
+
+@pytest.fixture(scope="module")
+def galar_names(galar, catch):
+    return names_in(catch, galar["games"])
+
+
+def galar_links(galar):
+    return {frozenset(l[:2]) for l in galar["links"]}
+
+
+def test_galar_table_has_no_errors(galar):
+    assert bp.check("galar", galar) == []
+
+
+def test_galar_covers_sword_shield_only(doc):
+    assert doc["regions"]["galar"]["games"] == ["sword-shield"]
+
+
+def test_galar_routes_1_to_10_exist_with_spots(galar):
+    for n in range(1, 11):
+        p = galar["places"][f"route-{n}"]
+        assert p["n"] == f"Route {n}" and p["k"] == "route"
+        assert p["url"] == f"https://bulbapedia.bulbagarden.net/wiki/Galar_Route_{n}"
+        assert "at" in p
+
+
+def test_the_galar_towns_are_towns(galar):
+    towns = {i for i, p in galar["places"].items() if p["k"] == "town"}
+    assert towns == GALAR_TOWNS
+    assert galar["places"]["stow-on-side"]["n"] == "Stow-on-Side"
+    for i in GALAR_TOWNS:
+        assert "at" in galar["places"][i], i
+
+
+@pytest.mark.parametrize("i", WILD_AREA + ISLE_OF_ARMOR + CROWN_TUNDRA)
+def test_every_open_area_zone_is_its_own_spot(galar, i):
+    assert "at" in galar["places"][i]
+
+
+def test_galar_seas_are_seas(galar):
+    seas = {i for i, p in galar["places"].items() if p["k"] == "sea"}
+    assert seas == {"workout-sea", "stepping-stone-sea", "insular-sea", "honeycalm-sea", "frigid-sea"}
+
+
+@pytest.mark.parametrize("name, place", [
+    ("Max Raid Battles: Dusty Bowl", "dusty-bowl"), ("Max Raid Battles: Rolling Fields", "rolling-fields"),
+    ("Max Raid Battles: Axew's Eye", "axews-eye"), ("Max Raid Battles: Motostoke Riverbank", "motostoke-riverbank"),
+    ("Max Raid Battles: Fields of Honor", "fields-of-honor"), ("Max Raid Battles: Honeycalm Island", "honeycalm-island"),
+    ("Max Raid Battles: Honeycalm Sea", "honeycalm-sea"), ("Max Raid Battles: Giant's Bed", "giants-bed"),
+    ("Gigantamax Raid Battles: Lake of Outrage", "lake-of-outrage"),
+    ("Gigantamax Raid Battles: Stepping-Stone Sea", "stepping-stone-sea"),
+    ("Gigantamax Raid Battles: Dyna Tree Hill", "dyna-tree-hill"),
+    ("Gigantamax Raid Battles: Courageous Cavern", "courageous-cavern"),
+    # Serebii's combined names: the zone after "Max Raid Battles:" wins
+    ("Ballimere Lake Max Raid Battles: Frostpoint Field", "frostpoint-field"),
+    ("Giant's Foot Max Raid Battles: Frostpoint Field", "frostpoint-field"),
+    ("Three-Point Pass Max Raid Battles: Slippery Slope", "slippery-slope"),
+    ("Max Raid Battles: Honeycalm Sea Frigid Sea", "honeycalm-sea")])
+def test_raid_rows_map_to_their_zone(galar, name, place):
+    assert galar["alias"][name] == place
+
+
+def test_dynamax_adventures_are_in_the_max_lair(galar):
+    for n in ("Dynamax Adventures", "Dynamax Adventures Max Raid Battles: Giant's Bed", "Max Lair"):
+        assert galar["alias"][n] == "max-lair", n
+    assert galar["places"]["max-lair"]["k"] == "cave"
+
+
+def test_roaming_and_placeless_rows_are_skipped(galar, galar_names):
+    for n in ("Wild Area (Roaming)", "The Isle of Armor (Roaming)", "The Crown Tundra (Roaming)", "Max Raid Battles",
+              "Use Max Soup", "Strong Spawn in Wild Area", "Gift for linking Pokémon Go"):
+        assert n in galar_names and n not in galar["alias"] and bp.skipped(n, galar["skip"]), n
+
+
+def test_every_galar_alias_is_a_real_catch_name(galar, galar_names):
+    assert sorted(set(galar["alias"]) - galar_names) == []
+
+
+def test_every_galar_skip_entry_is_still_in_catch_json(galar, galar_names):
+    stale = [s for s in galar["skip"] if not any(bp.skipped(n, {s: ""}) for n in galar_names)]
+    assert stale == []
+
+
+def test_every_sword_shield_name_is_aliased_or_skipped(galar, galar_names):
+    assert len(galar_names) == 190
+    assert sorted(n for n in galar_names if n not in galar["alias"] and not bp.skipped(n, galar["skip"])) == []
+
+
+@pytest.mark.parametrize("name, place", [
+    ("Route 1", "route-1"), ("Route 10", "route-10"), ("Turffield", "turffield"), ("Hulbury", "hulbury"),
+    ("Motostoke", "motostoke"), ("Motostoke Outskirts", "motostoke-outskirts"), ("Freezington", "freezington"),
+    ("Slumbering Weald", "slumbering-weald"), ("Galar Mine", "galar-mine"), ("Galar Mine No. 2", "galar-mine-no-2"),
+    ("Glimwood Tangle", "glimwood-tangle"), ("Energy Plant", "energy-plant"), ("Rolling Fields", "rolling-fields"),
+    ("Giant's Seat", "giants-seat"), ("Brawlers' Cave", "brawlers-cave"), ("Warm-Up Tunnel", "warm-up-tunnel"),
+    ("Roaring-Sea Caves", "roaring-sea-caves"), ("Iron Ruins", "iron-ruins"), ("Iceberg Ruins", "iceberg-ruins"),
+    ("Rock Peak Ruins", "rock-peak-ruins"), ("Split-Decision Ruins", "split-decision-ruins"),
+    ("Trade in Ballonlea", "ballonlea"), ("Trade in Circhester", "circhester"), ("Trade in Spikemuth", "spikemuth"),
+    ("Trade in Turffield", "turffield"), ("Gift from Leon in Postwick", "postwick"),
+    ("Gift from Leon in Postwick (Charmander)", "postwick"), ("Wedgehurst after speaking with Avery", "wedgehurst"),
+    ("Wedgehurst after speaking with Klara", "wedgehurst"), ("Gift in Battle Tower", "battle-tower"),
+    ("Gift in Master Dojo", "master-dojo"), ("Gift from Mustard in Master Dojo", "master-dojo"),
+    ("Gift from Hyde in Master Dojo", "master-dojo"),
+    ("Gift from Diglett Master (Find 5 Diglett)", "fields-of-honor"),
+    ("Gift from Diglett Master if Sobble is your starter (Find 100 Diglett)", "fields-of-honor"),
+    ("Revive Fossilized Bird & Fossilized Dino in Route 6", "route-6"),
+    ("Meetup Spot (Gift if you have Let's Go, Pikachu! save data)", "meetup-spot")])
+def test_known_galar_names_map_to_the_right_place(galar, name, place):
+    assert galar["alias"][name] == place
+
+
+def test_galar_buildings_and_ruins_sit_in_their_places(galar):
+    inside = {i: p["in"] for i, p in galar["places"].items() if "in" in p}
+    assert inside == GALAR_INSIDE
+
+
+def test_galar_places_without_catches_are_left_off(galar):
+    for i in ("route-9-tunnel", "tower-of-waters", "tower-of-darkness", "armor-station", "crown-tundra-station",
+              "wild-area-station", "rose-tower"):
+        assert i not in galar["places"], i
+
+
+@pytest.mark.parametrize("chain", [
+    # the main road
+    ["slumbering-weald", "postwick", "route-1", "wedgehurst", "route-2"],
+    ["motostoke", "route-3", "galar-mine", "route-4", "turffield", "route-5", "hulbury", "galar-mine-no-2",
+     "motostoke-outskirts", "motostoke"],
+    ["hammerlocke", "route-6", "stow-on-side", "glimwood-tangle", "ballonlea"],
+    ["hammerlocke", "route-7", "route-8", "circhester", "route-9", "spikemuth"],
+    ["route-7", "route-9"], ["route-10", "wyndon"],
+    # the Wild Area, Motostoke up to Hammerlocke
+    ["meetup-spot", "rolling-fields", "west-lake-axewell", "east-lake-axewell", "south-lake-miloch",
+     "north-lake-miloch", "motostoke-riverbank", "bridge-field", "stony-wilderness", "giants-mirror",
+     "hammerlocke-hills", "hammerlocke"],
+    ["motostoke", "west-lake-axewell", "rolling-fields", "dappled-grove", "watchtower-ruins"],
+    ["motostoke", "east-lake-axewell", "axews-eye"], ["south-lake-miloch", "giants-seat", "north-lake-miloch"],
+    ["stony-wilderness", "dusty-bowl", "giants-cap", "lake-of-outrage", "hammerlocke-hills"],
+    # the Isle of Armor
+    ["fields-of-honor", "soothing-wetlands", "forest-of-focus", "training-lowlands", "warm-up-tunnel",
+     "potbottom-desert"],
+    ["soothing-wetlands", "brawlers-cave", "challenge-road"], ["training-lowlands", "honeycalm-sea", "honeycalm-island"],
+    ["fields-of-honor", "courageous-cavern", "loop-lagoon", "stepping-stone-sea", "insular-sea"],
+    ["fields-of-honor", "workout-sea", "stepping-stone-sea"], ["soothing-wetlands", "challenge-beach", "honeycalm-sea"],
+    # the Crown Tundra
+    ["max-lair", "slippery-slope", "freezington", "frostpoint-field", "giants-bed", "snowslide-slope",
+     "tunnel-to-the-top", "path-to-the-peak", "crown-shrine"],
+    ["giants-bed", "giants-foot", "roaring-sea-caves", "frigid-sea", "three-point-pass"],
+    ["dyna-tree-hill", "ballimere-lake", "lakeside-cave"], ["giants-bed", "ballimere-lake"],
+    ["giants-bed", "old-cemetery"]])
+def test_galar_roads(galar, chain):
+    links = galar_links(galar)
+    for a, b in zip(chain, chain[1:]):
+        assert frozenset((a, b)) in links, (a, b)
+
+
+def test_galar_blocks_are_joined_by_train_not_by_lines(galar):
+    ferried = {frozenset(pair) for pair in galar["ferry"]}
+    assert {frozenset(("wedgehurst", "fields-of-honor")), frozenset(("wedgehurst", "slippery-slope")),
+            frozenset(("wedgehurst", "meetup-spot")), frozenset(("hammerlocke", "route-10"))} == ferried
+    block = {i: "A" for i in ISLE_OF_ARMOR + ["master-dojo"]}
+    block.update({i: "C" for i in CROWN_TUNDRA + ["iron-ruins", "rock-peak-ruins", "iceberg-ruins",
+                                                   "split-decision-ruins"]})
+    for a, b, _ in galar["links"]:
+        assert block.get(a, "G") == block.get(b, "G"), (a, b)
+    assert set(ISLE_OF_ARMOR) | set(CROWN_TUNDRA) <= set(galar["places"])
+
+
+def test_galar_blocks_keep_apart_on_the_grid(galar):
+    def box(ids):
+        xs = [galar["places"][i]["at"][0] for i in ids]
+        ys = [galar["places"][i]["at"][1] for i in ids]
+        return min(xs), min(ys), max(xs), max(ys)
+    main = [i for i, p in galar["places"].items() if "at" in p and i not in ISLE_OF_ARMOR + CROWN_TUNDRA]
+    boxes = [box(main), box(ISLE_OF_ARMOR), box(CROWN_TUNDRA)]
+    for m in range(3):
+        for n in range(m + 1, 3):
+            a, b = boxes[m], boxes[n]
+            assert a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1], (m, n)
+
+
+def test_galar_block_names_are_drawn_as_labels(galar, doc):
+    assert [l["n"] for l in galar["labels"]] == ["Wild Area", "Isle of Armor", "Crown Tundra"]
+    assert doc["regions"]["galar"]["labels"] == galar["labels"]
