@@ -1189,3 +1189,269 @@ def test_galar_blocks_keep_apart_on_the_grid(galar):
 def test_galar_block_names_are_drawn_as_labels(galar, doc):
     assert [l["n"] for l in galar["labels"]] == ["Wild Area", "Isle of Armor", "Crown Tundra"]
     assert doc["regions"]["galar"]["labels"] == galar["labels"]
+
+
+# MARK: Paldea (Scarlet/Violet on one map; main Paldea, Kitakami and the Terarium as three blocks joined by no line)
+
+PALDEA_TOWNS = {"cabo-poco", "los-platos", "mesagoza", "cortondo", "artazon", "levincia", "zapapico", "cascarrafa",
+                "porto-marinada", "medali", "montenevera", "alfornada", "pokemon-league", "mossui-town"}
+NUMBERS = ["One", "Two", "Three", "Four", "Five", "Six"]
+PROVINCE_AREAS = ([("South", n) for n in NUMBERS] + [(d, n) for d in ("East", "West", "North") for n in NUMBERS[:3]])
+PALDEA_ZONES = ["asado-desert", "tagtree-thicket", "casseroya-lake", "glaseado-mountain", "dalizapa-passage",
+                "alfornada-cavern", "socarrat-trail", "poco-path", "inlet-grotto", "great-crater-of-paldea"]
+PALDEAN_SEAS = ["north-paldean-sea", "south-paldean-sea", "east-paldean-sea", "west-paldean-sea"]
+KITAKAMI = ["mossui-town", "kitakami-road", "apple-hills", "revelers-road", "kitakami-hall",
+            "mossfell-confluence", "fellhorn-gorge", "kitakami-wilds", "paradise-barrens", "wistful-fields",
+            "oni-mountain", "crystal-pool", "chilling-waterhead"]
+TERARIUM = ["central-plaza", "savanna-biome", "coastal-biome", "canyon-biome", "polar-biome"]
+# Small spots inside a bigger one, drawn as a tag on it when lit, so the crowded blocks stay readable on a phone.
+PALDEA_INSIDE = {"area-zero": "great-crater-of-paldea", "timeless-woods": "kitakami-wilds",
+                 "dreaded-den": "oni-mountain", "onis-maw": "oni-mountain", "infernal-pass": "oni-mountain",
+                 "torchlit-labyrinth": "coastal-biome", "loyalty-plaza": "mossui-town",
+                 "blueberry-academy": "central-plaza", "chargestone-cavern": "polar-biome"}
+
+
+def area_id(d, n):
+    return f"{d.lower()}-province-area-{n.lower()}"
+
+
+@pytest.fixture(scope="module")
+def paldea(source):
+    return source["paldea"]
+
+
+@pytest.fixture(scope="module")
+def paldea_names(paldea, catch):
+    return names_in(catch, paldea["games"])
+
+
+def paldea_links(paldea):
+    return {frozenset(l[:2]) for l in paldea["links"]}
+
+
+def test_paldea_table_has_no_errors(paldea):
+    assert bp.check("paldea", paldea) == []
+
+
+def test_paldea_covers_scarlet_violet_only(doc):
+    assert doc["regions"]["paldea"]["games"] == ["scarlet-violet"]
+
+
+@pytest.mark.parametrize("d, n", PROVINCE_AREAS)
+def test_every_province_area_is_its_own_spot(paldea, d, n):
+    p = paldea["places"][area_id(d, n)]
+    assert p["n"] == f"{d} Area {NUMBERS.index(n) + 1}" and p["k"] == "area"  # short, so the map stays readable
+    assert p["url"] == f"https://bulbapedia.bulbagarden.net/wiki/{d}_Province_(Area_{n})"
+    assert "at" in p
+
+
+def test_the_paldea_towns_are_towns(paldea):
+    towns = {i for i, p in paldea["places"].items() if p["k"] == "town"}
+    assert towns == PALDEA_TOWNS
+    assert paldea["places"]["pokemon-league"]["n"] == "Pokémon League"
+    for i in PALDEA_TOWNS:
+        assert "at" in paldea["places"][i], i
+
+
+@pytest.mark.parametrize("i", PALDEA_ZONES + PALDEAN_SEAS + KITAKAMI + TERARIUM)
+def test_every_paldea_zone_is_its_own_spot(paldea, i):
+    assert "at" in paldea["places"][i]
+
+
+def test_paldea_seas_are_seas(paldea):
+    seas = {i for i, p in paldea["places"].items() if p["k"] == "sea"}
+    assert seas == set(PALDEAN_SEAS)
+
+
+def test_paldea_tags_sit_in_their_places(paldea):
+    inside = {i: p["in"] for i, p in paldea["places"].items() if "in" in p}
+    assert inside == PALDEA_INSIDE
+
+
+def paldea_main(paldea):
+    return [i for i, p in paldea["places"].items() if "at" in p and i not in KITAKAMI + TERARIUM]
+
+
+def test_each_paldean_sea_is_on_its_own_side_of_paldea(paldea):
+    at = {i: p["at"] for i, p in paldea["places"].items() if "at" in p}
+    for n in NUMBERS[:3]:
+        assert at["north-paldean-sea"][1] < at[area_id("North", n)][1], n
+        assert at["east-paldean-sea"][0] > at[area_id("East", n)][0], n
+        assert at["west-paldean-sea"][0] < at[area_id("West", n)][0], n
+    for n in NUMBERS:
+        assert at["south-paldean-sea"][1] > at[area_id("South", n)][1], n
+
+
+def test_the_great_crater_is_in_the_middle(paldea):
+    at = {i: p["at"] for i, p in paldea["places"].items() if "at" in p}
+    x, y = at["great-crater-of-paldea"]
+    for n in NUMBERS[:3]:
+        assert at[area_id("West", n)][0] < x < at[area_id("East", n)][0], n
+        assert at[area_id("North", n)][1] < y, n
+    for n in NUMBERS:
+        assert at[area_id("South", n)][1] > y, n
+
+
+@pytest.mark.parametrize("name", ["All over Paldea"] + [f"Tera Raid Battles: {n} Star Raid Battles" for n in range(1, 7)])
+def test_raid_and_everywhere_rows_are_skipped(paldea, paldea_names, name):
+    assert name in paldea_names and name not in paldea["alias"] and bp.skipped(name, paldea["skip"])
+
+
+def test_every_paldea_alias_is_a_real_catch_name(paldea, paldea_names):
+    assert sorted(set(paldea["alias"]) - paldea_names) == []
+
+
+def test_every_paldea_skip_entry_is_still_in_catch_json(paldea, paldea_names):
+    stale = [s for s in paldea["skip"] if not any(bp.skipped(n, {s: ""}) for n in paldea_names)]
+    assert stale == []
+
+
+def test_every_scarlet_violet_name_is_aliased_or_skipped(paldea, paldea_names):
+    assert len(paldea_names) == 116
+    assert sorted(n for n in paldea_names if n not in paldea["alias"] and not bp.skipped(n, paldea["skip"])) == []
+
+
+@pytest.mark.parametrize("name, place", [
+    ("South Province Area One", "south-province-area-one"), ("North Province Area Three", "north-province-area-three"),
+    ("Cortondo", "cortondo"), ("Asado Desert", "asado-desert"), ("Great Crater of Paldea", "great-crater-of-paldea"),
+    ("Area Zero", "area-zero"), ("Pokemon League", "pokemon-league"), ("North Paldean Sea", "north-paldean-sea"),
+    ("Inlet Grotto", "inlet-grotto"), ("Socarrat Trail", "socarrat-trail"),
+    # season, time-of-day and style forms light the place after the colon
+    ("Spring Form: South Province Area Five", "south-province-area-five"),
+    ("Autumn Form: Socarrat Trail", "socarrat-trail"), ("Winter Form: Glaseado Mountain", "glaseado-mountain"),
+    ("Midnight Form: Alfornada Cavern", "alfornada-cavern"), ("Dusk Form: North Province Area One", "north-province-area-one"),
+    ("Baile Style: East Province Area One", "east-province-area-one"),
+    ("Pom-Pom Style: South Province Area One", "south-province-area-one"),
+    # Shellos/Gastrodon's East Sea and West Sea forms, not the seas
+    ("East Sea: North Province Area Three", "north-province-area-three"), ("West Sea: Cortondo", "cortondo"),
+    ("West Sea: Casseroya Lake", "casseroya-lake"),
+    # Snacksworth's legendaries, typo and all
+    ("Alfornado Cavern - Requires Snack from Snacksworth", "alfornada-cavern"),
+    ("Pokémon League - Requires Snack from Snacksworth", "pokemon-league"),
+    ("Poco Path - Requires Snack from Snacksworth", "poco-path"),
+    ("North Paldean Sea - Requires Snack from Snacksworth", "north-paldean-sea"),
+    # gifts and trades
+    ("Starter Pokémon in Cabo Poco", "cabo-poco"), ("Trade in Cascarrafa", "cascarrafa"),
+    ("Gift from Salvatore", "mesagoza"), ("League Club Trade with Salvatore", "blueberry-academy"),
+    ("Mossfell Confluence (Gift)", "mossfell-confluence"), ("Reveler's Road (Egg Gift)", "revelers-road"),
+    ("Timeless Woods (Bloodmoon)", "timeless-woods"), ("Timeless Woods (White-Striped Form)", "timeless-woods"),
+    # Kitakami and the Terarium
+    ("Oni's Maw", "onis-maw"), ("Dreaded Den", "dreaded-den"), ("Kitakami Wilds", "kitakami-wilds"),
+    ("Chargestone Cavern", "chargestone-cavern"), ("Torchlit Labyrinth", "torchlit-labyrinth"),
+    ("Coastal Biome - Spin in middle of cyclone and turn camera on to Sepia Filter", "coastal-biome"),
+    ("Coastal BiomePolar Biome", "coastal-biome")])  # two names run together in the source; the first wins
+def test_known_paldea_names_map_to_the_right_place(paldea, name, place):
+    assert paldea["alias"][name] == place
+
+
+@pytest.mark.parametrize("chain", [
+    # the south: Cabo Poco up to Mesagoza, and round it
+    ["cabo-poco", "poco-path", "south-province-area-one", "mesagoza"], ["poco-path", "inlet-grotto"],
+    ["south-province-area-one", "los-platos"],
+    ["south-province-area-four", "south-province-area-one", "south-province-area-five", "south-province-area-three",
+     "mesagoza", "south-province-area-two", "south-province-area-four", "south-province-area-six",
+     "west-province-area-one"],
+    ["south-province-area-two", "cortondo"], ["south-province-area-six", "alfornada"],
+    ["south-province-area-six", "alfornada-cavern"], ["mesagoza", "pokemon-league"],
+    # the east
+    ["south-province-area-three", "artazon", "east-province-area-one", "east-province-area-two", "levincia"],
+    ["east-province-area-one", "south-province-area-three"],
+    ["east-province-area-two", "east-province-area-three", "zapapico", "dalizapa-passage"],
+    ["east-province-area-three", "tagtree-thicket", "glaseado-mountain"],
+    # the north
+    ["east-province-area-three", "north-province-area-two", "north-province-area-one", "glaseado-mountain",
+     "montenevera"],
+    ["tagtree-thicket", "north-province-area-one"], ["glaseado-mountain", "north-province-area-three"],
+    ["glaseado-mountain", "dalizapa-passage", "medali"],
+    # the west
+    ["west-province-area-one", "asado-desert", "cascarrafa", "west-province-area-one"],
+    ["asado-desert", "west-province-area-two", "porto-marinada"],
+    ["west-province-area-two", "west-province-area-three", "medali"],
+    ["west-province-area-three", "casseroya-lake", "socarrat-trail"], ["casseroya-lake", "west-province-area-two"],
+    ["west-province-area-three", "dalizapa-passage"], ["west-province-area-three", "great-crater-of-paldea"],
+    # Kitakami
+    ["kitakami-road", "mossui-town", "apple-hills", "wistful-fields", "paradise-barrens", "kitakami-wilds",
+     "fellhorn-gorge", "kitakami-hall", "revelers-road", "mossui-town"],
+    ["kitakami-road", "mossfell-confluence", "fellhorn-gorge"], ["oni-mountain", "crystal-pool"], ["oni-mountain", "chilling-waterhead"],
+    ["kitakami-hall", "oni-mountain"],
+    # the Terarium
+    ["central-plaza", "savanna-biome"], ["central-plaza", "coastal-biome"],
+    ["central-plaza", "canyon-biome"], ["central-plaza", "polar-biome"]])
+def test_paldea_roads(paldea, chain):
+    links = paldea_links(paldea)
+    for a, b in zip(chain, chain[1:]):
+        assert frozenset((a, b)) in links, (a, b)
+
+
+@pytest.mark.parametrize("area, sea", [
+    ("north-province-area-one", "north-paldean-sea"), ("north-province-area-three", "north-paldean-sea"),
+    ("levincia", "east-paldean-sea"), ("porto-marinada", "west-paldean-sea"),
+    ("south-province-area-four", "south-paldean-sea")])
+def test_paldean_seas_touch_the_areas_on_their_shore(paldea, area, sea):
+    assert frozenset((area, sea)) in paldea_links(paldea)
+
+
+def test_paldea_blocks_are_joined_without_lines(paldea):
+    ferried = {frozenset(pair) for pair in paldea["ferry"]}
+    assert ferried == {frozenset(("mesagoza", "kitakami-road")), frozenset(("mesagoza", "central-plaza"))}
+    block = {i: "K" for i in KITAKAMI + ["timeless-woods", "dreaded-den", "onis-maw", "infernal-pass", "loyalty-plaza"]}
+    block.update({i: "T" for i in TERARIUM + ["torchlit-labyrinth", "blueberry-academy", "chargestone-cavern"]})
+    for a, b, _ in paldea["links"]:
+        assert block.get(a, "P") == block.get(b, "P"), (a, b)
+
+
+def test_paldea_blocks_keep_apart_on_the_grid(paldea):
+    def box(ids):
+        xs = [paldea["places"][i]["at"][0] for i in ids]
+        ys = [paldea["places"][i]["at"][1] for i in ids]
+        return min(xs), min(ys), max(xs), max(ys)
+    boxes = [box(paldea_main(paldea)), box(KITAKAMI), box(TERARIUM)]
+    for m in range(3):
+        for n in range(m + 1, 3):
+            a, b = boxes[m], boxes[n]
+            assert a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1], (m, n)
+
+
+def test_paldea_block_names_are_drawn_as_labels(paldea, doc):
+    assert [l["n"] for l in paldea["labels"]] == ["Kitakami", "Terarium"]
+    assert doc["regions"]["paldea"]["labels"] == paldea["labels"]
+
+
+# The three parts stand apart on a phone: a band of empty rows under the mainland, and Kitakami's labels clear of
+# the Terarium's. Label widths are the app's, in grid columns at the phone map width (351 pt over 60 columns).
+PALDEA_GAP_ROWS = 6
+PALDEA_GAP_COLUMNS = 2
+CELL = 351.2 / 60
+
+
+def label_half_width(p):
+    """Half a place's drawn label, in grid columns (towns drop " Town" and are upper-case and bolder)."""
+    n = p["n"]
+    if p["k"] in ("route", "sea"):
+        return (len(n) * 5.6 + 7) / 2 / CELL
+    if p["k"] == "town":
+        return (len(n.removesuffix(" Town")) * 5.5 + 17) / 2 / CELL
+    return (len(n) * 3.9 + 8) / 2 / CELL
+
+
+def test_kitakami_and_the_terarium_sit_well_below_the_mainland(paldea):
+    lowest = max(paldea["places"][i]["at"][1] for i in paldea_main(paldea))
+    below = [paldea["places"][i]["at"][1] for i in KITAKAMI + TERARIUM] + [l["at"][1] for l in paldea["labels"]]
+    assert min(below) - lowest >= PALDEA_GAP_ROWS
+
+
+def test_kitakami_and_the_terarium_dont_share_columns(paldea):
+    def edges(ids):
+        ps = [paldea["places"][i] for i in ids]
+        return (min(p["at"][0] + .5 - label_half_width(p) for p in ps),
+                max(p["at"][0] + .5 + label_half_width(p) for p in ps))
+    kitakami, terarium = edges(KITAKAMI), edges(TERARIUM)
+    assert kitakami[1] + PALDEA_GAP_COLUMNS <= terarium[0]
+
+
+def test_each_block_caption_sits_over_its_own_block(paldea):
+    labels = {l["n"]: l["at"] for l in paldea["labels"]}
+    tx = [paldea["places"][i]["at"][0] for i in TERARIUM]
+    kx = [paldea["places"][i]["at"][0] for i in KITAKAMI]
+    assert min(tx) <= labels["Terarium"][0] <= max(tx)
+    assert min(kx) <= labels["Kitakami"][0] <= max(kx)
