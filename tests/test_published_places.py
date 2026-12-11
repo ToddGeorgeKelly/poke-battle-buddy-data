@@ -1425,12 +1425,12 @@ CELL = 351.2 / 60
 
 
 def label_half_width(p):
-    """Half a place's drawn label, in grid columns (towns drop " Town" and are upper-case and bolder)."""
+    """Half a place's drawn label, in grid columns (towns drop " Town" or " District" and are upper-case and bolder)."""
     n = p["n"]
     if p["k"] in ("route", "sea"):
         return (len(n) * 5.6 + 7) / 2 / CELL
     if p["k"] == "town":
-        return (len(n.removesuffix(" Town")) * 5.5 + 17) / 2 / CELL
+        return (len(n.removesuffix(" Town").removesuffix(" District")) * 5.5 + 17) / 2 / CELL
     return (len(n) * 3.9 + 8) / 2 / CELL
 
 
@@ -1770,3 +1770,241 @@ def test_the_hisui_name_keeps_the_bottom_right_corner(hisui):
     drawn += [(l["at"][0] + .5 + caption_half_width(l["n"]), l["at"][1]) for l in hisui["labels"]]
     for right, row in drawn:
         assert not (row >= rows - 3 and right > columns - 6), (right, row)
+
+
+# MARK: Lumiose City (Legends: Z-A on one map; five captioned district wedges round Prism Tower)
+
+# Bulbapedia: Centrico Plaza (Prism Tower) in the middle, belonging to no district; the five districts are wedges
+# between the avenues, Rouge north, Jaune east, Vert south-east, Bleu south-west, Magenta west. Each district's
+# Wild Zones and the sectors catch.json names sit in its wedge; the plaza zones (2, 3, 7, 8, 16) beside their plaza.
+LUMIOSE_DISTRICTS = {
+    "Rouge District": ["rouge-district", "wild-zone-3", "wild-zone-4", "wild-zone-13", "rouge-sector-1",
+                       "rouge-sector-2", "rouge-sector-4", "rouge-sector-7", "rouge-sector-8"],
+    "Jaune District": ["jaune-district", "wild-zone-6", "wild-zone-8", "wild-zone-11", "wild-zone-15", "wild-zone-19",
+                       "jaune-sector-3", "jaune-sector-6"],
+    "Vert District": ["vert-district", "wild-zone-1", "wild-zone-2", "wild-zone-17", "vert-sector-6", "vert-sector-8",
+                      "vert-sector-9"],
+    "Bleu District": ["bleu-district", "wild-zone-5", "wild-zone-10", "wild-zone-12", "wild-zone-16", "bleu-sector-3",
+                      "bleu-sector-5", "bleu-sector-7", "bleu-sector-9"],
+    "Magenta District": ["magenta-district", "wild-zone-7", "wild-zone-9", "wild-zone-14", "wild-zone-18",
+                         "magenta-sector-8"]}
+LUMIOSE_CENTRE = ["prism-tower", "wild-zone-20"]
+# Tags: indoor places on their district, Hyperspace Lumiose on Prism Tower (its gates open round the city; the
+# biggest, Newmoon Nightmare's, hangs over the tower).
+LUMIOSE_INSIDE = {"sewers-main-access": "bleu-district", "sewers-canal-access": "magenta-district",
+                  "lysandre-labs": "magenta-district", "quasartico-inc": "magenta-district",
+                  "pokemon-research-lab": "vert-district", "hyperspace-lumiose": "prism-tower"}
+LUMIOSE_COMPASS = {"Rouge District": (0, -1), "Jaune District": (1, -0.3), "Vert District": (0.6, 0.8),
+                   "Bleu District": (-0.6, 0.8), "Magenta District": (-1, -0.3)}
+
+
+@pytest.fixture(scope="module")
+def lumiose(source):
+    return source["lumiose"]
+
+
+@pytest.fixture(scope="module")
+def lumiose_names(lumiose, catch):
+    return names_in(catch, lumiose["games"])
+
+
+def lumiose_district_of(i):
+    return next((d for d, ids in LUMIOSE_DISTRICTS.items() if i in ids), None)
+
+
+def test_lumiose_table_has_no_errors(lumiose):
+    assert bp.check("lumiose", lumiose) == []
+
+
+def test_lumiose_covers_legends_za_only(doc):
+    assert doc["regions"]["lumiose"]["games"] == ["legends-za"]
+    assert doc["regions"]["lumiose"]["name"] == "Lumiose City"
+    assert [i for i, r in doc["regions"].items() if "legends-za" in r["games"]] == ["lumiose"]
+
+
+def test_every_game_with_catches_now_has_a_map(doc, catch):
+    mapped = {g for r in doc["regions"].values() for g in r["games"]}
+    assert sorted(set(catch["games"]) - mapped) == []
+
+
+def test_lumiose_places_are_the_districts_the_centre_and_the_tags(lumiose):
+    expected = {i for ids in LUMIOSE_DISTRICTS.values() for i in ids} | set(LUMIOSE_CENTRE) | set(LUMIOSE_INSIDE)
+    assert set(lumiose["places"]) == expected
+
+
+def test_the_five_districts_are_towns_and_nothing_else_is(lumiose):
+    towns = sorted(i for i, p in lumiose["places"].items() if p["k"] == "town")
+    assert towns == sorted(ids[0] for ids in LUMIOSE_DISTRICTS.values())
+    for d, ids in LUMIOSE_DISTRICTS.items():
+        assert lumiose["places"][ids[0]]["n"] == d
+
+
+def test_every_wild_zone_is_its_own_spot(lumiose):
+    zones = {i for i in lumiose["places"] if i.startswith("wild-zone-")}
+    assert zones == {f"wild-zone-{n}" for n in range(1, 21)}
+    for i in zones:
+        p = lumiose["places"][i]
+        assert p["k"] == "area" and "at" in p and p["n"] == f"Wild Zone {i.rsplit('-', 1)[1]}", i
+        assert p["url"] == f"https://bulbapedia.bulbagarden.net/wiki/Wild_Zone_{i.rsplit('-', 1)[1]}", i
+
+
+def test_prism_tower_is_in_the_middle(lumiose):
+    columns, rows = lumiose["grid"]
+    x, y = lumiose["places"]["prism-tower"]["at"]
+    assert abs(x + .5 - columns / 2) <= 2 and abs(y - rows / 2) <= 4
+
+
+def test_lumiose_tags_sit_on_their_spots(lumiose):
+    assert {i: p["in"] for i, p in lumiose["places"].items() if "in" in p} == LUMIOSE_INSIDE
+
+
+@pytest.mark.parametrize("district", LUMIOSE_DISTRICTS)
+def test_each_district_sits_on_its_compass_side_of_prism_tower(lumiose, district):
+    cx, cy = lumiose["places"]["prism-tower"]["at"]
+    dx, dy = LUMIOSE_COMPASS[district]
+    for i in LUMIOSE_DISTRICTS[district]:
+        x, y = lumiose["places"][i]["at"]
+        assert (x - cx) * dx + (y - cy) * dy > 0, i  # on the district's side of the tower
+        others = [d for d in LUMIOSE_COMPASS if d != district]
+        mine = ((x - cx) * dx + (y - cy) * dy) / (dx * dx + dy * dy) ** .5
+        for o in others:
+            ox, oy = LUMIOSE_COMPASS[o]
+            assert mine >= ((x - cx) * ox + (y - cy) * oy) / (ox * ox + oy * oy) ** .5, (i, o)  # nearest its own way
+
+
+@pytest.mark.parametrize("name, place", [
+    ("Wild Zone 1", "wild-zone-1"), ("Wild Zone 20", "wild-zone-20"), ("Wild Zone 3 (Story Only)", "wild-zone-3"),
+    ("Vert District", "vert-district"), ("Rouge Sector 1", "rouge-sector-1"),
+    ("Bleu District (Bleu Sector 7)", "bleu-sector-7"), ("Rouge District (Rouge Sector 1)", "rouge-sector-1"),
+    ("Magenta District (Magenta Sector 8)", "magenta-sector-8"),
+    ("The Sewers - Main Access", "sewers-main-access"), ("The Sewers - Canal Access", "sewers-canal-access"),
+    ("Lysandre Labs", "lysandre-labs"), ("Quasartico Inc.", "quasartico-inc"),
+    ("Pokémon Research Lab", "pokemon-research-lab"),
+    ("Gift from Terri at Wild Zone 11 (Side Mission 72)", "wild-zone-11"),
+    ("Trade Raichu to Griddella at Quasartico Inc. (Side Mission 108)", "quasartico-inc"),
+    # every Hyperspace row lights the one tag
+    ("Hyperspace Lumiose", "hyperspace-lumiose"), ("Hyperspace Lumiose - Fire (3 Star)", "hyperspace-lumiose"),
+    ("Hyperspace Sky Pillar", "hyperspace-lumiose"), ("Hyperspace Newmoon Nightmare", "hyperspace-lumiose")])
+def test_known_lumiose_names_map_to_the_right_place(lumiose, name, place):
+    assert lumiose["alias"][name] == place
+
+
+@pytest.mark.parametrize("name", ["Fire (3 Star)", "Special (5 Star)", "Blue Flower", "Old House",
+                                  "Revive Old Amber", "Trade Slowpoke to Quille on South Boulevard (Side Mission 39)"])
+def test_lumiose_rows_with_no_one_spot_are_skipped(lumiose, lumiose_names, name):
+    assert name in lumiose_names and name not in lumiose["alias"] and bp.skipped(name, lumiose["skip"])
+
+
+def test_every_hyperspace_row_lights_the_hyperspace_tag(lumiose, lumiose_names):
+    hyper = [n for n in lumiose_names if n.startswith("Hyperspace ")]
+    assert len(hyper) > 50
+    assert {lumiose["alias"].get(n) for n in hyper} == {"hyperspace-lumiose"}
+
+
+def test_every_lumiose_alias_is_a_real_catch_name(lumiose, lumiose_names):
+    assert sorted(set(lumiose["alias"]) - lumiose_names) == []
+
+
+def test_every_lumiose_skip_entry_is_still_in_catch_json(lumiose, lumiose_names):
+    assert [s for s in lumiose["skip"] if not any(bp.skipped(n, {s: ""}) for n in lumiose_names)] == []
+
+
+def test_every_legends_za_name_is_aliased_or_skipped(lumiose, lumiose_names):
+    assert len(lumiose_names) == 179
+    assert sorted(n for n in lumiose_names if n not in lumiose["alias"] and not bp.skipped(n, lumiose["skip"])) == []
+
+
+def test_every_district_row_lights_a_spot_in_that_district(lumiose):
+    for name, i in lumiose["alias"].items():
+        for d in LUMIOSE_DISTRICTS:
+            colour = d.split()[0]
+            if name.startswith(colour + " "):
+                assert lumiose_district_of(lumiose["places"][i].get("in", i)) == d, name
+
+
+def test_each_district_street_runs_from_prism_tower_to_its_plaza(lumiose):
+    links = {frozenset(l[:2]) for l in lumiose["links"]}
+    for ids in LUMIOSE_DISTRICTS.values():
+        assert frozenset(("prism-tower", ids[0])) in links, ids[0]
+    assert frozenset(("prism-tower", "wild-zone-20")) in links
+
+
+def test_lumiose_lines_stay_in_their_district_but_wild_zone_11_crosses_the_canal(lumiose):
+    for a, b, r in lumiose["links"]:
+        assert r is None
+        if "prism-tower" in (a, b):
+            continue
+        pair = {lumiose_district_of(a), lumiose_district_of(b)}
+        assert len(pair) == 1 or {a, b} == {"wild-zone-11", "vert-sector-6"}, (a, b)
+
+
+def test_lumiose_district_names_are_drawn_as_captions_beside_their_wedges(lumiose, doc):
+    assert [l["n"] for l in lumiose["labels"]] == list(LUMIOSE_DISTRICTS)
+    assert doc["regions"]["lumiose"]["labels"] == lumiose["labels"]
+    for l in lumiose["labels"]:
+        xs = [lumiose["places"][i]["at"][0] for i in LUMIOSE_DISTRICTS[l["n"]]]
+        ys = [lumiose["places"][i]["at"][1] for i in LUMIOSE_DISTRICTS[l["n"]]]
+        assert min(xs) - 6 <= l["at"][0] <= max(xs) + 6 and min(ys) - 4 <= l["at"][1] <= max(ys) + 4, l["n"]
+
+
+def test_the_lumiose_grid_keeps_the_usual_height(lumiose):
+    columns, rows = lumiose["grid"]
+    assert columns == 60
+    assert rows * 0.92 / columns <= 1.3
+    assert 351 * rows * 0.92 / columns <= 420
+
+
+def test_no_two_lumiose_labels_run_into_each_other(lumiose):
+    """Spot labels and captions: two on rows less than three apart need a column between them."""
+    drawn = [(i, p["at"][0] + .5 - label_half_width(p), p["at"][1], p["at"][0] + .5 + label_half_width(p))
+             for i, p in lumiose["places"].items() if "at" in p]
+    drawn += [(l["n"], l["at"][0] + .5 - caption_half_width(l["n"]), l["at"][1],
+               l["at"][0] + .5 + caption_half_width(l["n"])) for l in lumiose["labels"]]
+    for m, (a, al, ay, ar) in enumerate(drawn):
+        for b, bl, by, br in drawn[m + 1:]:
+            if abs(ay - by) < 3:
+                assert ar + 1 <= bl or br + 1 <= al, (a, b)
+
+
+def test_every_lumiose_label_fits_on_the_map(lumiose):
+    columns, _ = lumiose["grid"]
+    for i, p in lumiose["places"].items():
+        if "at" in p:
+            assert p["at"][0] + .5 - label_half_width(p) >= 0 and p["at"][0] + .5 + label_half_width(p) <= columns, i
+    for l in lumiose["labels"]:
+        x = l["at"][0] + .5
+        assert x - caption_half_width(l["n"]) >= 0 and x + caption_half_width(l["n"]) <= columns, l["n"]
+
+
+def test_lumiose_places_link_to_bulbapedia(lumiose):
+    for i, p in lumiose["places"].items():
+        assert p["url"].startswith("https://bulbapedia.bulbagarden.net/wiki/"), i
+
+
+def lumiose_tag_half_width(n):
+    """Half a lit (scaled-up) tag, in grid columns: Lysandre Labs drew about 10 columns wide."""
+    return (len(n) * .75 + 3) / 2
+
+
+@pytest.mark.parametrize("tag", LUMIOSE_INSIDE)
+def test_each_lumiose_tag_has_room_under_its_spot(lumiose, tag):
+    """A tag hangs under its spot (about rows 2 to 4 away), or over it when the spot is in the map's bottom half (the
+    app's rule): no other label there, or a lit tag hides it (Lysandre Labs covered Wild Zone 7, Hyperspace Lumiose
+    covered Wild Zone 20)."""
+    x, y = lumiose["places"][LUMIOSE_INSIDE[tag]]["at"]
+    way = 1 if y * 2 < lumiose["grid"][1] else -1
+    tl, tr = x + .5 - lumiose_tag_half_width(lumiose["places"][tag]["n"]), x + .5 + lumiose_tag_half_width(lumiose["places"][tag]["n"])
+    for i, p in lumiose["places"].items():
+        if "at" not in p or not 0 < (p["at"][1] - y) * way <= 5:
+            continue
+        pl, pr = p["at"][0] + .5 - label_half_width(p), p["at"][0] + .5 + label_half_width(p)
+        assert pr <= tl or tr <= pl, i
+
+
+def test_the_lumiose_name_keeps_the_bottom_right_corner(lumiose):
+    """The region name is drawn bottom-right; the Vert caption sat on it."""
+    columns, rows = lumiose["grid"]
+    drawn = [(p["at"][0] + .5 + label_half_width(p), p["at"][1]) for p in lumiose["places"].values() if "at" in p]
+    drawn += [(l["at"][0] + .5 + caption_half_width(l["n"]), l["at"][1]) for l in lumiose["labels"]]
+    for right, row in drawn:
+        assert not (row >= rows - 4 and right > columns - 16), (right, row)
