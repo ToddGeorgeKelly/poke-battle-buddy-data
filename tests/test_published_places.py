@@ -397,7 +397,7 @@ def test_sinnoh_table_has_no_errors(sinnoh):
 
 def test_sinnoh_covers_the_three_sinnoh_games_but_not_legends_arceus(doc):
     assert doc["regions"]["sinnoh"]["games"] == SINNOH_GAMES
-    assert not any("legends-arceus" in r["games"] for r in doc["regions"].values())
+    assert [i for i, r in doc["regions"].items() if "legends-arceus" in r["games"]] == ["hisui"]  # its own map
 
 
 def test_sinnoh_routes_201_to_230_exist_and_every_sea_route_is_drawn(sinnoh):
@@ -1455,3 +1455,318 @@ def test_each_block_caption_sits_over_its_own_block(paldea):
     kx = [paldea["places"][i]["at"][0] for i in KITAKAMI]
     assert min(tx) <= labels["Terarium"][0] <= max(tx)
     assert min(kx) <= labels["Kitakami"][0] <= max(kx)
+
+
+# MARK: Hisui (Legends: Arceus on one map; five captioned area blocks round Jubilife Village, joined by no line)
+
+HISUI_AREAS = {
+    "Obsidian Fieldlands": ["aspiration-hill", "floaro-gardens", "horseshoe-plains", "grueling-grove", "worn-bridge",
+                            "deertrack-path", "deertrack-heights", "windswept-run", "natures-pantry", "tidewater-dam",
+                            "heartwood", "obsidian-falls", "oreburrow-tunnel", "lake-verity", "sandgem-flats",
+                            "ramanas-island"],
+    "Crimson Mirelands": ["golden-lowlands", "gapejaw-bog", "scarlet-bog", "bolderoll-slope", "sludge-mound",
+                          "ursas-ring", "holm-of-trials", "droning-meadow", "cottonsedge-prairie", "lake-valor",
+                          "diamond-heath", "cloudpool-ridge", "shrouded-ruins"],
+    "Cobalt Coastlands": ["crossing-slope", "ginkgo-landing", "windbreak-stand", "spring-path", "islespy-shore",
+                          "veilstone-cape", "seagrass-haven", "firespit-island", "lunkers-lair", "castaway-shore",
+                          "tranquility-cove", "aipom-hill", "bathers-lagoon", "hideaway-bay", "deadwood-haunt",
+                          "sands-reach", "tombolo-walk"],
+    "Coronet Highlands": ["heavenward-lookout", "wayward-wood", "wayward-cave", "fabled-spring", "ancient-quarry",
+                          "sonorous-path", "lonely-spring", "clamberclaw-cliffs", "celestica-trail", "primeval-grotto",
+                          "bolderoll-ravine", "stonetooth-rows", "celestica-ruins", "sacred-plaza", "cloudcap-pass"],
+    "Alabaster Icelands": ["whiteout-valley", "bonechill-wastes", "icebound-falls", "avalanche-slopes", "arenas-approach",
+                           "avaluggs-legacy", "snowfall-hot-spring", "glacier-terrace", "lake-acuity", "hearts-crag",
+                           "snowpoint-temple"]}
+# Each area's starting camp sits by (or in) this spot; the trip from Jubilife's gate goes there, with no line drawn.
+HISUI_CAMPS = {"Obsidian Fieldlands": "aspiration-hill", "Crimson Mirelands": "golden-lowlands",
+               "Cobalt Coastlands": "crossing-slope", "Coronet Highlands": "heavenward-lookout",
+               "Alabaster Icelands": "whiteout-valley"}
+# Dark tags: each area's space-time distortion on a central spot, story-only spots and the arena on their parent spot.
+HISUI_DISTORTIONS = {"Obsidian Fieldlands": ("fieldlands-distortion", "deertrack-heights"),
+                     "Crimson Mirelands": ("mirelands-distortion", "gapejaw-bog"),
+                     "Cobalt Coastlands": ("coastlands-distortion", "tranquility-cove"),
+                     "Coronet Highlands": ("highlands-distortion", "celestica-trail"),
+                     "Alabaster Icelands": ("icelands-distortion", "avaluggs-legacy")}
+HISUI_INSIDE = {"grandtree-arena": "heartwood", "turnback-cave": "spring-path", "seaside-hollow": "veilstone-cape",
+                "lava-dome-sanctum": "firespit-island", "temple-of-sinnoh": "cloudcap-pass", "moonpeak": "sacred-plaza",
+                "icepeak-cavern": "bonechill-wastes"}
+HISUI_INSIDE.update({tag: spot for tag, spot in HISUI_DISTORTIONS.values()})
+
+
+@pytest.fixture(scope="module")
+def hisui(source):
+    return source["hisui"]
+
+
+@pytest.fixture(scope="module")
+def hisui_names(hisui, catch):
+    return names_in(catch, hisui["games"])
+
+
+def hisui_area_of(i):
+    return next((a for a, ids in HISUI_AREAS.items() if i in ids), None)
+
+
+def test_hisui_table_has_no_errors(hisui):
+    assert bp.check("hisui", hisui) == []
+
+
+def test_hisui_covers_legends_arceus_only(doc):
+    assert doc["regions"]["hisui"]["games"] == ["legends-arceus"]
+    assert doc["regions"]["hisui"]["name"] == "Hisui"
+
+
+@pytest.mark.parametrize("area", HISUI_AREAS)
+def test_every_hisui_sub_spot_is_its_own_spot(hisui, area):
+    for i in HISUI_AREAS[area]:
+        p = hisui["places"][i]
+        assert "at" in p and p["k"] in ("area", "cave", "sea"), i
+
+
+def test_jubilife_village_is_the_only_town(hisui):
+    towns = {i: p for i, p in hisui["places"].items() if p["k"] == "town"}
+    assert list(towns) == ["jubilife-village"]
+    assert towns["jubilife-village"]["n"] == "Jubilife Village"
+    assert towns["jubilife-village"]["url"] == "https://bulbapedia.bulbagarden.net/wiki/Jubilife_Village"
+
+
+def test_hisui_places_are_the_sub_spots_the_village_and_the_tags(hisui):
+    expected = {i for ids in HISUI_AREAS.values() for i in ids} | {"jubilife-village"} | set(HISUI_INSIDE)
+    assert set(hisui["places"]) == expected
+
+
+def test_hisui_tags_sit_on_their_spots(hisui):
+    assert {i: p["in"] for i, p in hisui["places"].items() if "in" in p} == HISUI_INSIDE
+
+
+@pytest.mark.parametrize("area", HISUI_DISTORTIONS)
+def test_each_area_has_a_space_time_distortion_tag_lit_by_its_rows(hisui, area):
+    tag, spot = HISUI_DISTORTIONS[area]
+    assert hisui["places"][tag]["n"] == "Space-time Distortion"
+    assert hisui_area_of(spot) == area
+    assert hisui["alias"][f"{area}: Space-time Distortion"] == tag
+
+
+@pytest.mark.parametrize("name, place", [
+    ("Obsidian Fieldlands: Heartwood", "heartwood"), ("Obsidian Fieldlands: Grandtree Arena", "grandtree-arena"),
+    ("Crimson Mirelands: Gapejaw Bog", "gapejaw-bog"), ("Crimson Mirelands: Ursa's Ring", "ursas-ring"),
+    ("Cobalt Coastlands: Bathers' Lagoon", "bathers-lagoon"), ("Cobalt Coastlands: Crossing Slope", "crossing-slope"),
+    ("Cobalt Coastlands: Tombolo Walks", "tombolo-walk"),  # the spot is Tombolo Walk
+    ("Coronet Highlands: Bolderoll Ravine", "bolderoll-ravine"), ("Crimson Mirelands: Bolderoll Slope", "bolderoll-slope"),
+    ("Alabaster Icelands: Avalugg's Legacy", "avaluggs-legacy"), ("Alabaster Icelands: Icepeak Cavern", "icepeak-cavern"),
+    # story and gender suffixes light the real spot
+    ("Crimson Mirelands: Lake Valor (Story)", "lake-valor"), ("Obsidian Fieldlands: Lake Verity (Story)", "lake-verity"),
+    ("Alabaster Icelands: Lake Acuity (Story)", "lake-acuity"), ("Alabaster Icelands: Bonechill Wastes (Story)", "bonechill-wastes"),
+    ("Cobalt Coastlands: Islespy Shore (Male Only)", "islespy-shore"),
+    ("Cobalt Coastlands: Tranquility Cove (Female Only)", "tranquility-cove"),
+    # story-only spots are tags on their parent spot
+    ("Coronet Highlands: Temple of Sinnoh (Story)", "temple-of-sinnoh"), ("Coronet Highlands: Moonpeak (Story)", "moonpeak"),
+    ("Cobalt Coastlands: Turnback Cave (Story)", "turnback-cave"), ("Cobalt Coastlands: Lava Dome Sanctum (Story)", "lava-dome-sanctum"),
+    ("Cobalt Coastlands: Seaside Hollow (Story)", "seaside-hollow"),
+    # typos in the source
+    ("Cobalt Coastlands: Aipom Hil", "aipom-hill"), ("Obsidian Fieldlands: Tidewater Damn", "tidewater-dam"),
+    ("Obsidian Fieldlands: Grueling Cove", "grueling-grove"),  # no Grueling Cove exists; Combee lives in the Grove
+    ("Gift from Laventon", "jubilife-village")])
+def test_known_hisui_names_map_to_the_right_place(hisui, name, place):
+    assert hisui["alias"][name] == place
+
+
+@pytest.mark.parametrize("name", ["Everywhere", "Gift from Side Quest", "Obsidian Fieldlands: Crossing Slope"])
+def test_hisui_rows_with_no_one_spot_are_skipped(hisui, hisui_names, name):
+    assert name in hisui_names and name not in hisui["alias"] and bp.skipped(name, hisui["skip"])
+
+
+def test_every_hisui_alias_is_a_real_catch_name(hisui, hisui_names):
+    assert sorted(set(hisui["alias"]) - hisui_names) == []
+
+
+def test_every_hisui_skip_entry_is_still_in_catch_json(hisui, hisui_names):
+    assert [s for s in hisui["skip"] if not any(bp.skipped(n, {s: ""}) for n in hisui_names)] == []
+
+
+def test_every_legends_arceus_name_is_aliased_or_skipped(hisui, hisui_names):
+    assert len(hisui_names) == 103
+    assert sorted(n for n in hisui_names if n not in hisui["alias"] and not bp.skipped(n, hisui["skip"])) == []
+
+
+def test_every_area_row_lights_a_spot_in_that_area(hisui):
+    for name, i in hisui["alias"].items():
+        if ": " in name:
+            area = name.split(": ")[0]
+            spot = hisui["places"][i].get("in", i)
+            assert hisui_area_of(spot) == area, name
+
+
+@pytest.mark.parametrize("chain", [
+    # the Fieldlands
+    ["floaro-gardens", "aspiration-hill", "horseshoe-plains", "worn-bridge", "deertrack-heights", "natures-pantry",
+     "tidewater-dam", "heartwood", "oreburrow-tunnel", "obsidian-falls", "grueling-grove", "horseshoe-plains"],
+    ["grueling-grove", "worn-bridge"], ["aspiration-hill", "deertrack-path", "windswept-run", "natures-pantry"],
+    ["deertrack-path", "deertrack-heights", "windswept-run"],
+    ["aspiration-hill", "sandgem-flats", "lake-verity"], ["sandgem-flats", "ramanas-island"],
+    # the Mirelands
+    ["golden-lowlands", "gapejaw-bog", "scarlet-bog", "bolderoll-slope", "diamond-heath", "golden-lowlands"],
+    ["diamond-heath", "cloudpool-ridge", "shrouded-ruins"],
+    ["shrouded-ruins", "lake-valor", "cottonsedge-prairie", "droning-meadow"],
+    ["gapejaw-bog", "sludge-mound", "ursas-ring"], ["sludge-mound", "holm-of-trials"],
+    # the Coastlands
+    ["crossing-slope", "windbreak-stand", "spring-path", "islespy-shore"], ["windbreak-stand", "veilstone-cape"],
+    ["crossing-slope", "ginkgo-landing", "aipom-hill", "bathers-lagoon", "deadwood-haunt", "sands-reach", "tombolo-walk"],
+    ["bathers-lagoon", "hideaway-bay"], ["veilstone-cape", "seagrass-haven", "firespit-island", "lunkers-lair",
+                                         "veilstone-cape", "castaway-shore", "tranquility-cove", "ginkgo-landing"],
+    # the Highlands
+    ["heavenward-lookout", "wayward-cave", "wayward-wood", "ancient-quarry", "sonorous-path", "lonely-spring",
+     "heavenward-lookout"],
+    ["wayward-wood", "fabled-spring", "bolderoll-ravine", "stonetooth-rows", "sacred-plaza", "cloudcap-pass"],
+    ["sonorous-path", "celestica-trail", "bolderoll-ravine"], ["celestica-trail", "primeval-grotto"],
+    ["lonely-spring", "clamberclaw-cliffs", "celestica-ruins", "sacred-plaza"],
+    # the Icelands
+    ["whiteout-valley", "bonechill-wastes", "icebound-falls", "avalanche-slopes", "arenas-approach"],
+    ["bonechill-wastes", "avaluggs-legacy", "lake-acuity", "glacier-terrace", "snowfall-hot-spring", "avaluggs-legacy"],
+    ["arenas-approach", "snowfall-hot-spring"], ["avaluggs-legacy", "hearts-crag"], ["glacier-terrace", "snowpoint-temple"]])
+def test_hisui_paths(hisui, chain):
+    links = {frozenset(l[:2]) for l in hisui["links"]}
+    for a, b in zip(chain, chain[1:]):
+        assert frozenset((a, b)) in links, (a, b)
+
+
+def test_the_areas_are_reached_from_jubilife_with_no_line(hisui):
+    assert {frozenset(f) for f in hisui["ferry"]} == {frozenset(("jubilife-village", c)) for c in HISUI_CAMPS.values()}
+    for a, b, r in hisui["links"]:
+        assert r is None and hisui_area_of(a) == hisui_area_of(b) is not None, (a, b)
+
+
+def hisui_box(hisui, area):
+    xs = [hisui["places"][i]["at"][0] for i in HISUI_AREAS[area]]
+    ys = [hisui["places"][i]["at"][1] for i in HISUI_AREAS[area]]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def test_the_five_blocks_keep_apart_on_the_grid(hisui):
+    boxes = {a: hisui_box(hisui, a) for a in HISUI_AREAS}
+    names = list(boxes)
+    for m, a in enumerate(names):
+        for b in names[m + 1:]:
+            p, q = boxes[a], boxes[b]
+            assert p[2] < q[0] or q[2] < p[0] or p[3] < q[1] or q[3] < p[1], (a, b)
+
+
+def test_the_blocks_sit_by_the_compass(hisui):
+    """Bulbapedia: the Fieldlands in the south-west, the Mirelands south-east, the Coastlands on the east side, the
+    Highlands in the core (Mount Coronet), the Icelands the most northern part; Jubilife on the western shore, west of
+    the Fieldlands and the Coastlands."""
+    box = {a: hisui_box(hisui, a) for a in HISUI_AREAS}
+    centre = {a: ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) for a, b in box.items()}
+    high, field, mire, coast = (centre[a] for a in ("Coronet Highlands", "Obsidian Fieldlands", "Crimson Mirelands",
+                                                     "Cobalt Coastlands"))
+    assert box["Alabaster Icelands"][3] < box["Coronet Highlands"][1]  # the Icelands above the Highlands
+    assert high[1] < field[1] and high[1] < mire[1]  # the Highlands north of the south
+    assert field[0] < mire[0] and field[1] > high[1]  # the Fieldlands south-west
+    assert coast[0] > high[0] and coast[0] > field[0]  # the Coastlands east
+    x, y = hisui["places"]["jubilife-village"]["at"]
+    assert x < field[0] and x < box["Cobalt Coastlands"][0]
+
+
+def test_hisui_block_names_are_drawn_as_labels_over_their_blocks(hisui, doc):
+    assert [l["n"] for l in hisui["labels"]] == list(HISUI_AREAS)
+    assert doc["regions"]["hisui"]["labels"] == hisui["labels"]
+    for l in hisui["labels"]:
+        x0, y0, x1, y1 = hisui_box(hisui, l["n"])
+        assert x0 - 4 <= l["at"][0] <= x1 + 4 and y0 - 4 <= l["at"][1] <= y1 + 4, l["n"]
+
+
+def test_hisui_places_link_to_bulbapedia(hisui):
+    for i, p in hisui["places"].items():
+        assert p["url"].startswith("https://bulbapedia.bulbagarden.net/wiki/"), i
+
+
+# The blocks read apart on a phone: Hisui is drawn taller than the other maps (the app lets a tall grid grow past the
+# usual height cap), so each block gets its own band or column with empty grid between it and the next. Extents are
+# drawn label edges in grid columns (CELL, as for Paldea) and label rows.
+HISUI_GAP_ROWS = 6
+HISUI_GAP_COLUMNS = 3
+
+
+def caption_half_width(n):
+    """Half a block caption (upper-case, italic, spaced), in grid columns."""
+    return (len(n) * 5.2 + 6) / 2 / CELL
+
+
+def hisui_extents(hisui):
+    """Each area (spots and caption) and Jubilife Village as (left, top, right, bottom)."""
+    captions = {l["n"]: l["at"] for l in hisui["labels"]}
+    out = {}
+    for block, ids in list(HISUI_AREAS.items()) + [("Jubilife Village", ["jubilife-village"])]:
+        spans = []
+        for i in ids:
+            p = hisui["places"][i]
+            spans.append((p["at"][0] + .5 - label_half_width(p), p["at"][1], p["at"][0] + .5 + label_half_width(p)))
+        if block in captions:
+            x, y = captions[block]
+            spans.append((x + .5 - caption_half_width(block), y, x + .5 + caption_half_width(block)))
+        out[block] = (min(s[0] for s in spans), min(s[1] for s in spans), max(s[2] for s in spans),
+                      max(s[1] for s in spans))
+    return out
+
+
+def test_the_hisui_grid_is_tall(hisui):
+    columns, rows = hisui["grid"]
+    assert columns == 60 and rows >= 100
+    assert rows * 0.92 / columns > 1.3  # the app's rule for a map that may grow past the usual height
+    assert 351 * rows * 0.92 / columns <= 640
+
+
+def test_each_hisui_block_stands_apart_from_the_others(hisui):
+    boxes = hisui_extents(hisui)
+    names = list(boxes)
+    for m, a in enumerate(names):
+        for b in names[m + 1:]:
+            p, q = boxes[a], boxes[b]
+            assert (p[3] + HISUI_GAP_ROWS <= q[1] or q[3] + HISUI_GAP_ROWS <= p[1]
+                    or p[2] + HISUI_GAP_COLUMNS <= q[0] or q[2] + HISUI_GAP_COLUMNS <= p[0]), (a, b)
+
+
+def test_jubilife_has_room_above_and_below(hisui):
+    j = hisui["places"]["jubilife-village"]
+    jl, jr = j["at"][0] + .5 - label_half_width(j), j["at"][0] + .5 + label_half_width(j)
+    others = [(p["at"][0] + .5 - label_half_width(p), p["at"][1], p["at"][0] + .5 + label_half_width(p))
+              for i, p in hisui["places"].items() if "at" in p and i != "jubilife-village"]
+    others += [(l["at"][0] + .5 - caption_half_width(l["n"]), l["at"][1], l["at"][0] + .5 + caption_half_width(l["n"]))
+               for l in hisui["labels"]]
+    for left, row, right in others:
+        assert not (left < jr and jl < right and abs(row - j["at"][1]) <= 3), (left, row, right)
+
+
+@pytest.mark.parametrize("area", HISUI_AREAS)
+def test_each_hisui_caption_has_its_rows_to_itself(hisui, area):
+    """No spot of any block on the caption's row or the two either side unless a column gap keeps them apart (the
+    Highlands caption read as one line with Wayward Wood)."""
+    x, y = next(l["at"] for l in hisui["labels"] if l["n"] == area)
+    cl, cr = x + .5 - caption_half_width(area), x + .5 + caption_half_width(area)
+    for i, p in hisui["places"].items():
+        if "at" not in p or abs(p["at"][1] - y) > 2:
+            continue
+        pl, pr = p["at"][0] + .5 - label_half_width(p), p["at"][0] + .5 + label_half_width(p)
+        assert pr + HISUI_GAP_COLUMNS <= cl or cr + HISUI_GAP_COLUMNS <= pl, i
+
+
+def test_the_icelands_caption_leaves_room_for_a_sprite(hisui):
+    """A picked spot's sprite (34 pt frame, 22 pt kept clear, 3 pt round it) fits between the caption and any Icelands
+    spot under or over it: Eevee on Avalanche Slopes touched the caption six rows away. Rows are 0.92 of a column."""
+    x, y = next(l["at"] for l in hisui["labels"] if l["n"] == "Alabaster Icelands")
+    cl, cr = x + .5 - caption_half_width("Alabaster Icelands"), x + .5 + caption_half_width("Alabaster Icelands")
+    for i in HISUI_AREAS["Alabaster Icelands"]:
+        p = hisui["places"][i]
+        pl, pr = p["at"][0] + .5 - label_half_width(p), p["at"][0] + .5 + label_half_width(p)
+        if pl < cr and cl < pr:
+            assert abs(p["at"][1] - y) * CELL * 0.92 - 6 - 5.5 >= 22 + 3, i
+
+
+def test_the_hisui_name_keeps_the_bottom_right_corner(hisui):
+    """Nothing in the last rows' right-hand columns, so the region name stays bottom-right with no caption beside it.
+    Tags in the bottom half hang above their spot, so checking the spots covers them."""
+    columns, rows = hisui["grid"]
+    drawn = [(p["at"][0] + .5 + label_half_width(p), p["at"][1]) for p in hisui["places"].values() if "at" in p]
+    drawn += [(l["at"][0] + .5 + caption_half_width(l["n"]), l["at"][1]) for l in hisui["labels"]]
+    for right, row in drawn:
+        assert not (row >= rows - 3 and right > columns - 6), (right, row)
